@@ -1,0 +1,27 @@
+{
+  "name": "sndh2vgm",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-2.0-only",
+  "type": "module",
+  "scripts": {
+    "wasm": "bash scripts/build-wasm.sh",
+    "predev": "bash scripts/distribution.sh",
+    "dev": "vite --base=./",
+    "check": "tsc --noEmit",
+    "build": "npm run check && bash scripts/distribution.sh && vite build --base=./",
+    "preview": "vite preview",
+    "test": "tsx --test tests/engine.test.ts",
+    "test:gui": "playwright test",
+    "test:music": "tsx tests/music.ts"
+  },
+  "dependencies": {
+    "fflate": "0.8.4"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
+  }
+}

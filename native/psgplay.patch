@@ -1,0 +1,47 @@
+diff --git a/lib/atari/mfp.c b/lib/atari/mfp.c
+index e3afb75..0ce6cbd 100644
+--- a/lib/atari/mfp.c
++++ b/lib/atari/mfp.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0
+ /*
+  * Copyright (C) 2019 Fredrik Noring
++ * Modified 2026-12-08 by SNDH2VGM contributors to observe DMA activity.
+  */
+ 
+ #include <stdio.h>
+@@ -168,6 +169,11 @@ void dma_sound_active(struct machine *machine, bool level)
+ 	if (level == machine->mfp.dma_sound_active_prev_level)
+ 		return;
+ 
++	if (level) {
++		extern void capture_dma(uint64_t);
++		capture_dma(machine_cycle(machine));
++	}
++
+ 	const struct device_cycle mfp_cycle = device_cycle(machine, &mfp_device);
+ 	const struct cf68901_clk clk = cf68901_clk_cycle(mfp_cycle.c);
+ 
+diff --git a/lib/atari/psg.c b/lib/atari/psg.c
+index c93eb4c..83810bc 100644
+--- a/lib/atari/psg.c
++++ b/lib/atari/psg.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0
+ /*
+  * Copyright (C) 2019 Fredrik Noring
++ * Modified 2026-12-08 by SNDH2VGM contributors to trace PSG data writes.
+  */
+ 
+ #include <stdio.h>
+@@ -112,6 +113,10 @@ static void psg_wr_u8(struct machine *machine, const struct device *device,
+ 		break;
+ 	case 2:
+ 	case 3:
++		if (cf2149->state.reg < 16) {
++			extern void capture_write(uint64_t, uint8_t, uint8_t);
++			capture_write(machine_cycle(machine), cf2149->state.reg, data);
++		}
+ 		cf2149->port.bdc(cf2149, cycle,
+ 			(struct cf2149_bdc) { .u8 = CF2149_BDC_DWS });
+ 		cf2149->port.wr_da(cf2149, cycle, data);

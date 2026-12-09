@@ -1,0 +1,5 @@
+src/generated/psgplay.js binary
+*.gz binary
+# Keep unified-diff context markers and the upstream notice byte-for-byte.
+native/psgplay.patch whitespace=-space-before-tab,-blank-at-eol
+vendor/notices/Emscripten.txt whitespace=-blank-at-eol,-blank-at-eof

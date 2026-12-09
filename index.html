@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Convert Atari ST SNDH music to VGM or VGZ locally in your browser.">
+<title>SNDH2VGM — Atari ST music converter</title><link rel="stylesheet" href="./src/style.css"></head>
+<body><main>
+<header><div><p class="eyebrow">ATARI ST / YM2149</p><h1>SNDH2VGM</h1><p>Atari ST SNDH to VGM / VGZ Converter</p></div>
+<a id="repo" href="https://github.com/search?q=SNDH2VGM&amp;type=repositories">GitHub ↗</a></header>
+<section aria-labelledby="input-title"><h2 id="input-title">Source files</h2>
+<button id="drop"><strong>Drop SNDH files here</strong><span>or click to select files</span></button>
+<input id="files" type="file" multiple hidden>
+<div class="section-head"><h3>Selected files <small id="count">0</small></h3><button id="clear" disabled>Clear all</button></div>
+<div class="scroll"><table><thead><tr><th>File name</th><th>Subsongs</th><th>Status</th><th></th></tr></thead>
+<tbody id="rows"></tbody></table></div><p id="empty">No files selected.</p></section>
+<section><h2>Conversion settings</h2><div class="fields">
+<label>Output format<select id="format"><option value="vgz">VGZ · gzip compressed</option><option value="vgm">VGM · uncompressed</option></select></label>
+<label>Subsongs<select id="mode"><option value="default">Default track</option><option value="all">All tracks</option><option value="pick">Select per file</option></select></label>
+<label>Duration<select id="duration"><option value="auto">Auto</option><option value="manual">Manual</option></select></label>
+<label id="seconds-label" hidden>Seconds<input type="number" id="seconds" min="0.001" max="1800" step="any" value="180"></label></div>
+<details><summary>Advanced settings</summary><label class="check"><input type="checkbox" id="loop"> Loop enabled</label>
+<div class="fields" id="loop-fields" hidden><label>Loop start (seconds)<input type="number" id="start" min="0" step="any" value="0"></label>
+<label>Loop end (seconds)<input type="number" id="end" step="any" placeholder="Track end"></label></div>
+<p class="hint">Loop points are manual. Chip and envelope phase may change across a repeat.</p></details>
+<div class="actions"><button id="convert" class="primary" disabled>Convert</button><button id="cancel" hidden>Cancel</button></div>
+<progress id="progress" max="1" value="0" aria-label="Conversion progress"></progress><p id="status" aria-live="polite">Ready.</p></section>
+<section><h2>Downloads</h2><div id="downloads">Completed files will appear here.</div></section>
+<section><div class="section-head"><h2>Console</h2><div><button id="copy">Copy log</button> <button id="clear-log">Clear log</button></div></div>
+<pre id="console" tabindex="0" aria-label="Conversion log"></pre></section>
+<footer>Local processing only. Music never leaves your browser.<br>SNDH2VGM v0.1.0 · <a href="./notices/LICENSE">GPL-2.0-only</a> ·
+Powered by <a href="https://github.com/frno7/psgplay">PSG play</a> and fflate · <a href="./notices/THIRD_PARTY_LICENSES.md">Credits</a> · <a href="./source.tar.gz" download>Source code</a></footer>
+</main><script type="module" src="./src/main.ts"></script></body></html>

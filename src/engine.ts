@@ -1,0 +1,70 @@
+import {unpack} from './ice';
+import {metadata} from './metadata';
+import {EMULATOR, core, trace} from './emulator';
+import {timing, type Options} from './timing';
+import {gd3} from './gd3';
+import {VgmEncoder} from './vgm';
+import {gzip} from './archive';
+export type Level = 'INFO' | 'WARN' | 'ERROR' | ' OK ';
+export type Log = (level: Level, text: string) => void;
+export async function analyze(input: Uint8Array, log: Log = () => {}) {
+  log('INFO',`Initializing ${EMULATOR}`);
+  const m = await core();
+  if (input[0] === 73 && input[1] === 67 && input[2] === 69 && input[3] === 33) log('INFO','ICE! compression detected.');
+  const data = unpack(input);
+  if (data !== input) log('INFO',`Expanded ${input.length} → ${data.length} bytes.`);
+  const meta = metadata(data,m._atari_char);
+  log('INFO',`${meta.title || '(untitled)'} · ${meta.count} subsong(s), default ${meta.defaultTrack}`);
+  if (meta.ripper) log('INFO',`SNDH ripper: ${meta.ripper}`);
+  if (meta.converter) log('INFO',`SNDH converter: ${meta.converter}`);
+  for (const w of meta.warnings) log('WARN',w);
+  return {data,meta};
+}
+export type Song = Awaited<ReturnType<typeof analyze>>;
+export async function convert(song: Song,file: string,track: number,opt: Options,
+  log: Log = () => {}, progress = (_seconds: number,_fraction: number) => {}, compressing = () => {}) {
+  const started = performance.now(), {data,meta} = song, m = await core();
+  const plan = timing(meta,track,opt);
+  const warnings = [...meta.warnings];
+  function warn(msg: string) {warnings.push(msg); log('WARN',msg);}
+  plan.warnings.forEach(warn);
+  const clock = {cpuHz:m._cpu_hz(), psgHz:m._psg_hz()};
+  log('INFO',`${file}: CPU ${clock.cpuHz} Hz; PSG ${clock.psgHz} Hz.`);
+  const writer = new VgmEncoder(clock,opt.loop && Math.round(opt.loop.start*44100));
+  const target = plan.frames ? `${plan.frames} calls` : `${plan.seconds} s`;
+  log('INFO',`Subsong ${track}/${meta.count}. Duration: ${plan.source} (${target})` + (opt.loop?.end !== undefined ? `; loop end ${opt.loop.end} s` : ''));
+  let logAt = -Infinity;
+  const result = trace(m,data,{...plan, track,timer:meta.rate*256+meta.timer.charCodeAt(0)},
+    w => writer.append(w), (seconds,calls) => {
+      const fraction = plan.frames && opt.loop?.end === undefined ? calls/plan.frames : seconds/plan.seconds;
+      progress(seconds, Math.min(1,fraction));
+      if (performance.now()-logAt > 1500) {
+        log('INFO',`Rendering ${seconds.toFixed(2)} s · ${calls} play calls · target ${target}`); logAt = performance.now();
+      }
+    });
+  const seconds = result.ticks/clock.cpuHz;
+  if (opt.loop?.end !== undefined && Math.round(seconds*44100) < Math.round(opt.loop.end*44100))
+    throw Error('Loop end is beyond the actual FRMS track length.');
+  if (plan.frames && !result.frameEnd && opt.loop?.end === undefined)
+    throw Error('FRMS target not reached within 1800 seconds.');
+  const likelySilent = !writer.hasVolume;
+  if (result.dma) {
+    warn('STE DMA audio detected.');
+    warn(likelySilent ? 'No active PSG volume write during DMA playback; exported PSG may be silent.'
+      : 'PSG volume activity and DMA playback detected; only YM2149/PSG audio will be exported.');
+  } else if (/[e0-9A]/.test(meta.flags[track-1] || '')) warn('STE/DMA declared; DMA playback was not observed in this interval.');
+  if (/[hpst4-9ABC]/.test(meta.flags[track-1] || '')) warn('Track declares hardware not fully modeled by PSG play.');
+  if (likelySilent && !result.dma) warn('No active PSG volume write; output may be silent.');
+  const tag = gd3(meta,track,result.dma,likelySilent);
+  const vgm = writer.finish(result.ticks,tag);
+  log('INFO',`VGM: ${vgm.length} bytes, ${seconds.toFixed(4)} s, ${writer.writes} writes; `+
+    `mean ${(writer.writes/seconds).toFixed(1)}/s, peak ${writer.maxDensity} in aligned 1 s windows.`);
+  let bytes = vgm;
+  if (opt.format === 'vgz') {
+    compressing(); bytes = gzip(vgm) as typeof vgm;
+    log('INFO',`gzip: ${vgm.length} → ${bytes.length} bytes.`);
+  }
+  const elapsed = (performance.now()-started)/1000;
+  log(warnings.length ? 'WARN' : ' OK ',`Generated ${bytes.length} bytes in ${elapsed.toFixed(3)} s.`);
+  return {bytes, seconds, warnings, likelySilent, dma:result.dma, writes:writer.writes, maxDensity:writer.maxDensity, elapsed, calls:result.frames};
+}

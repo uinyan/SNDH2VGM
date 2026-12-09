@@ -1,0 +1,17 @@
+.work/
+node_modules/
+dist/
+test-results/
+playwright-report/
+.DS_Store
+public/source.tar.gz
+public/notices/
+.env
+.env.*
+*.log
+*.snd
+*.sndh
+*.vgm
+*.vgz
+*.wav
+*.pcm
