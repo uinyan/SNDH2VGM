@@ -2,6 +2,7 @@ import type {Metadata} from './metadata';
 export const MAX_SECONDS = 1800;
 export interface Options {
   format: 'vgm' | 'vgz'; duration?: number;
+  autoLoop?: boolean;
   loop?: {start: number; end?: number};
 }
 export function tracks(m: Metadata, mode: 'default' | 'all' | number) {

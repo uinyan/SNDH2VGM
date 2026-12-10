@@ -5,6 +5,8 @@ import {timing, type Options} from './timing';
 import {gd3} from './gd3';
 import {VgmEncoder} from './vgm';
 import {gzip} from './archive';
+import {EventTape} from './loop';
+import {analyzeLoop} from './loop-analysis';
 export type Level = 'INFO' | 'WARN' | 'ERROR' | ' OK ';
 export type Log = (level: Level, text: string) => void;
 export async function analyze(input: Uint8Array, log: Log = () => {}) {
@@ -22,7 +24,7 @@ export async function analyze(input: Uint8Array, log: Log = () => {}) {
 }
 export type Song = Awaited<ReturnType<typeof analyze>>;
 export async function convert(song: Song,file: string,track: number,opt: Options,
-  log: Log = () => {}, progress = (_seconds: number,_fraction: number) => {}, compressing = () => {}) {
+  log: Log = () => {}, progress = (_seconds: number,_fraction: number,_phase?:string) => {}, compressing = () => {}) {
   const started = performance.now(), {data,meta} = song, m = await core();
   const plan = timing(meta,track,opt);
   const warnings = [...meta.warnings];
@@ -30,19 +32,21 @@ export async function convert(song: Song,file: string,track: number,opt: Options
   plan.warnings.forEach(warn);
   const clock = {cpuHz:m._cpu_hz(), psgHz:m._psg_hz()};
   log('INFO',`${file}: CPU ${clock.cpuHz} Hz; PSG ${clock.psgHz} Hz.`);
-  const writer = new VgmEncoder(clock,opt.loop && Math.round(opt.loop.start*44100));
+  let writer = new VgmEncoder(clock,opt.loop && Math.round(opt.loop.start*44100));
+  const tape = opt.autoLoop && !opt.loop ? new EventTape() : undefined;
   const target = plan.frames ? `${plan.frames} calls` : `${plan.seconds} s`;
   log('INFO',`Subsong ${track}/${meta.count}. Duration: ${plan.source} (${target})` + (opt.loop?.end !== undefined ? `; loop end ${opt.loop.end} s` : ''));
   let logAt = -Infinity;
-  const result = trace(m,data,{...plan, track,timer:meta.rate*256+meta.timer.charCodeAt(0)},
-    w => writer.append(w), (seconds,calls) => {
+  const tracePlan = {...plan, track,timer:meta.rate*256+meta.timer.charCodeAt(0)};
+  const result = trace(m,data,tracePlan,
+    w => { writer.append(w); tape?.push(w); }, (seconds,calls) => {
       const fraction = plan.frames && opt.loop?.end === undefined ? calls/plan.frames : seconds/plan.seconds;
-      progress(seconds, Math.min(1,fraction));
+      progress(seconds, Math.min(1,fraction),tape && fraction>=1 ? 'Loop analysis' : undefined);
       if (performance.now()-logAt > 1500) {
         log('INFO',`Rendering ${seconds.toFixed(2)} s · ${calls} play calls · target ${target}`); logAt = performance.now();
       }
     });
-  const seconds = result.ticks/clock.cpuHz;
+  let ticks = result.ticks, seconds = ticks/clock.cpuHz;
   if (opt.loop?.end !== undefined && Math.round(seconds*44100) < Math.round(opt.loop.end*44100))
     throw Error('Loop end is beyond the actual FRMS track length.');
   if (plan.frames && !result.frameEnd && opt.loop?.end === undefined)
@@ -55,8 +59,39 @@ export async function convert(song: Song,file: string,track: number,opt: Options
   } else if (/[e0-9A]/.test(meta.flags[track-1] || '')) warn('STE/DMA declared; DMA playback was not observed in this interval.');
   if (/[hpst4-9ABC]/.test(meta.flags[track-1] || '')) warn('Track declares hardware not fully modeled by PSG play.');
   if (likelySilent && !result.dma) warn('No active PSG volume write; output may be silent.');
+  let analysis:ReturnType<typeof analyzeLoop>|undefined;
   const tag = gd3(meta,track,result.dma,likelySilent);
-  const vgm = writer.finish(result.ticks,tag);
+  let detectedVgm:Uint8Array<ArrayBuffer>|undefined;
+  if (tape) {
+    const assisted = !!plan.frames || plan.source==='TIME';
+    log('INFO',`Detecting PSG loop: ${assisted ? 'duration-assisted, then general' : 'general suffix search'}; original ${seconds.toFixed(4)} s.`);
+    progress(0,0,'Loop analysis');
+    analysis=analyzeLoop(m,data,tracePlan,result,tape,writer.hasVolume,opt.duration!==undefined,assisted,s=>{
+      progress(s,0,'Loop analysis');
+      if (performance.now()-logAt>2000) {log('INFO',`Loop analysis: replay ${s.toFixed(1)} s`); logAt=performance.now();}
+    });
+    if (analysis.match) {
+      const {first,next,start,end}=analysis.match;
+      try {
+        const candidate=new VgmEncoder(clock);
+        tape.emit(0,first,w=>candidate.append(w));
+        candidate.markLoop(start);
+        tape.emit(first,next,w=>candidate.append(w));
+        detectedVgm=candidate.finish(end,tag);
+        writer=candidate; ticks=end; seconds=end/clock.cpuHz;
+      } catch (error) {
+        analysis.match=undefined;
+        analysis.reason=`loop encoding stopped: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
+    if (analysis.match) {
+      const {method,start,end,laps,maxError}=analysis.match;
+      log(' OK ',`PSG loop (${method}): ${(start/clock.cpuHz).toFixed(5)} – ${seconds.toFixed(5)} s; length ${((end-start)/clock.cpuHz).toFixed(5)} s. ${laps} laps; max phase error ${maxError} CPU cycles; ${analysis.reason}.`);
+    } else log('INFO',`No reliable loop: ${analysis.reason}. Exporting original duration without a loop.`);
+    tape.release();
+    log('INFO',`Observed ${analysis.observed.toFixed(3)} s; ${analysis.events} stored writes; analysis ${analysis.wall.toFixed(3)} s.`);
+  }
+  const vgm = detectedVgm ?? writer.finish(ticks,tag);
   log('INFO',`VGM: ${vgm.length} bytes, ${seconds.toFixed(4)} s, ${writer.writes} writes; `+
     `mean ${(writer.writes/seconds).toFixed(1)}/s, peak ${writer.maxDensity} in aligned 1 s windows.`);
   let bytes = vgm;
@@ -66,5 +101,5 @@ export async function convert(song: Song,file: string,track: number,opt: Options
   }
   const elapsed = (performance.now()-started)/1000;
   log(warnings.length ? 'WARN' : ' OK ',`Generated ${bytes.length} bytes in ${elapsed.toFixed(3)} s.`);
-  return {bytes, seconds, warnings, likelySilent, dma:result.dma, writes:writer.writes, maxDensity:writer.maxDensity, elapsed, calls:result.frames};
+  return {bytes, seconds, warnings, likelySilent, dma:result.dma, writes:writer.writes, maxDensity:writer.maxDensity, elapsed, calls:result.frames,analysis};
 }

@@ -1,6 +1,6 @@
 // Original 68000 programs assembled as big-endian words. All addresses refer
 // to Atari hardware, PC-relative code, or private scratch RAM in the fixture.
-export function fixture({timer = false, envelope = false, dma = false, dmaIrq = false, dmaSetupOnly = false, hang = false, playHang = false, fault = false, silent = false, rate = 50, frames = 5} = {}) {
+export function fixture({timer = false, envelope = false, dma = false, dmaIrq = false, dmaSetupOnly = false, hang = false, playHang = false, fault = false, silent = false, rate = 50, frames = 5, melody = false, trackMelody = false, faultAt = 0} = {}) {
   const bytes: number[] = [];
   const word = (v: number) => bytes.push((v >> 8) & 255, v & 255);
   const text = (s: string) => bytes.push(...Buffer.from(s, 'ascii'));
@@ -18,8 +18,9 @@ export function fixture({timer = false, envelope = false, dma = false, dmaIrq = 
   text('HDNS'); put(2, bytes.length - 2);
   if (hang) word(0x60fe);
   if (fault) word(0x4afc);
+  if (trackMelody) {word(0x11c0); word(0x2004);} // preserve INIT's subsong argument
   if (!silent) {
-    psg(0, 0x1c); psg(1, 1); psg(7, 0x3e); psg(8, 12); // ~441 Hz tone A
+    psg(0, melody ? 0 : 0x1c); psg(1, 1); psg(7, 0x3e); psg(8, 12);
     write(0x8800, 9); word(0x11c0); word(0x8802); // move.b d0,$8802.w (track)
     psg(13, 9); psg(13, 9);
     if (envelope) {
@@ -42,7 +43,20 @@ export function fixture({timer = false, envelope = false, dma = false, dmaIrq = 
   put(6, bytes.length - 6); psg(8, 0); word(0x4e75); // exit, must never be logged
   put(10, bytes.length - 10);
   if (playHang) word(0x60fe);
-  if (!silent) {psg(10, 1); psg(10, 2);}
+  if (faultAt) {
+    word(0x5278); word(0x2002); // addq.w #1,$2002.w
+    word(0x0c78); word(faultAt); word(0x2002); // cmpi.w #faultAt,$2002.w
+    word(0x6602); word(0x4afc); // bne.s past illegal
+  }
+  if (melody) {
+    write(0x8800,0); word(0x5238); word(0x2006); // pitch counter, independent of IRQ scratch
+    if (trackMelody) {
+      word(0x0c38); word(2); word(0x2004); // cmpi.b #2,subsong
+      word(0x6604); word(0x5238); word(0x2006); // advance twice on track 2
+    }
+    word(0x11f8); word(0x2006); word(0x8802);
+    psg(13,9); psg(13,9);
+  } else if (!silent) {psg(10, 1); psg(10, 2);}
   word(0x4e75);
   if (timer || dmaIrq) {
     put(vector, bytes.length - vector);

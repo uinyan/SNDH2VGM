@@ -18,3 +18,5 @@ cmake -S .work/libvgm -B .work/vgm-build -DBUILD_LIBAUDIO=OFF -DBUILD_PLAYER=OFF
   -DUSE_SANITIZERS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_BUILD_TYPE=Release
 cmake --build .work/vgm-build --target vgm2wav -j4
 node --import tsx tests/compat.ts "$@"
+VGM2WAV=.work/vgm-build/bin/vgm2wav SNDH_REFERENCE=.work/reference-render \
+  node --import tsx tests/loop-playback.ts

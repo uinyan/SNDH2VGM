@@ -42,6 +42,13 @@ export class VgmEncoder {
     }
     this.wait(to);
   }
+  markLoop(cycle:number) {
+    // Called BETWEEN the two ordered bus-event ranges, even if the preceding
+    // write rounded to this same sample. Manual loops retain sample semantics.
+    this.loopSample = sampleAt(cycle,this.clock.cpuHz);
+    this.wait(this.loopSample);
+    this.loopOffset = 128+this.length;
+  }
   append(words: Uint32Array) {
     for (let i=0; i<words.length; i+=3) {
       const tick = words[i] + words[i+1]*0x100000000;

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {unzipSync} from 'fflate';
-import {gzip, outputName, uniqueName, zip} from '../src/archive';
+import {unzipSync,zipSync} from 'fflate';
+import {downloadName, gzip, outputName, uniqueName, zip} from '../src/archive';
+import {songsFromZip} from '../src/zip-input';
 import {analyze,convert} from '../src/engine';
 import {core,trace} from '../src/emulator';
 import {gd3} from '../src/gd3';
@@ -26,7 +27,7 @@ test('VGM header, absolute quantization, waits, loop inside a wait, UTF-16LE GD3
   const r = parse(enc.finish(hz*1800,tag));
   for (let i=0;i<r.count;i++) assert.deepEqual(r.writes[i],[Math.round(Math.floor(i*1799*hz/6000)*44100/hz),13,9]);
   assert.equal(r.t,1800*44100); assert.equal(r.loopTime,70000); assert.equal(r.count,6000);
-  assert.deepEqual(r.tags,['試験🎵 — Second','','','','Atari ST','','Fixture','','2026','SNDH2VGM v0.1.0','']);
+  assert.deepEqual(r.tags,['試験🎵 — Second','','','','Atari ST','','Fixture','','2026','SNDH2VGM v0.2.1','']);
 });
 test('standard short and long waits, no sorting or deduplication at coincident times',() => {
   const e = new VgmEncoder({cpuHz:44100,psgHz:2002653},0);
@@ -46,6 +47,59 @@ test('gzip and ZIP preserve bytes and safe, case-insensitively unique names',() 
   const bytes = gzip(fixture());
   const packed = zip([{name,bytes}]); assert.equal(packed[8],0);
   assert.deepEqual(unzipSync(packed)[name],bytes);
+});
+test('local download stamp and bounded ZIP song import', async () => {
+  assert.equal(downloadName('vgz',new Date(2026,0,2,3,4,5,6)),'S2V_20260102030405.vgz');
+  const raw = fixture(), ice = packLiteral(raw);
+  const archive = zipSync({
+    'sub/日本語.SNDH':[raw,{level:0}], 'other\\日本語.snd':ice,
+    '__MACOSX/sub/._日本語.SNDH':raw, 'sub/._copy.snd':raw, 'nested.zip':zipSync({'inner.snd':raw}), 'notes.txt':raw
+  });
+  const songs = await songsFromZip(new File([archive],'sample.zip'));
+  assert.deepEqual(songs.map(s=>s.file.name),['日本語.SNDH','日本語.snd']);
+  assert.deepEqual(new Uint8Array(await songs[0].file.arrayBuffer()),raw);
+  assert.deepEqual(new Uint8Array(await songs[1].file.arrayBuffer()),ice);
+  const large = zipSync({'large.sndh':new Uint8Array(MAX_FILE+1)});
+  await assert.rejects(songsFromZip(new File([large],'large.zip')),/4 MiB/);
+  const many = Object.fromEntries(Array.from({length:1025},(_,i)=>[`${i}.snd`,new Uint8Array()]));
+  await assert.rejects(songsFromZip(new File([zipSync(many)],'many.zip')),/1024 songs/);
+});
+test('ZIP import retains both entries even when their full paths match',async () => {
+  const inputs = [fixture(),packLiteral(fixture({envelope:true}))];
+  // zipSync takes a name-keyed object. Give the second entry the same name
+  // in both directory records after packing the two distinct payloads.
+  const alias = 'Set/Copy.snd', path = 'Set/Tone.snd';
+  const packed = Buffer.from(zipSync({[path]:inputs[0],[alias]:inputs[1]}));
+  for (let at = packed.indexOf(alias); at !== -1; at = packed.indexOf(alias,at+alias.length)) {
+    packed.write(path,at);
+  }
+  const songs = await songsFromZip(new File([packed],'duplicate.zip'));
+  assert.deepEqual(songs.map(s=>s.path),['Set/Tone.snd','Set/Tone.snd']);
+  for (const [i,song] of songs.entries()) assert.deepEqual(new Uint8Array(await song.file.arrayBuffer()),inputs[i]);
+});
+test('ZIP import rejects damaged payloads, truncated archives and inconsistent sizes',async () => {
+  const stored = zipSync({'Tone.snd':[fixture(),{level:0}]});
+  const damaged = stored.slice();
+  damaged[30+'Tone.snd'.length] ^= 1;
+  await assert.rejects(songsFromZip(new File([damaged],'crc.zip')),/CRC|signature/i);
+  await assert.rejects(songsFromZip(new File([stored.slice(0,-12)],'truncated.zip')));
+
+  // A small fixture with the same incorrect size in both file headers.
+  const deflated = zipSync({'Tone.snd':fixture()});
+  const view = new DataView(deflated.buffer);
+  const directory = view.getUint32(deflated.length-6,true);
+  view.setUint32(22,12,true); view.setUint32(directory+24,12,true);
+  await assert.rejects(songsFromZip(new File([deflated],'length.zip')),/size|data|length/i);
+});
+test('ZIP import checks the whole directory and the remaining queue allowance',async () => {
+  const part = new Uint8Array(MAX_FILE);
+  const full = zipSync(Object.fromEntries(Array.from({length:33},(_,i)=>[`${i}.snd`,part])),{level:1});
+  await assert.rejects(songsFromZip(new File([full],'total.zip')),/128 MiB unpacked/);
+  const many = Object.fromEntries(Array.from({length:8192},(_,i)=>[`${i}.txt`,new Uint8Array()]));
+  const mixed = zipSync({'Tone.snd':fixture(),...many},{level:0});
+  await assert.rejects(songsFromZip(new File([mixed],'directory.zip')),/8192 entries/);
+  const single = new File([zipSync({'Tone.snd':fixture()})],'small.zip');
+  await assert.rejects(songsFromZip(single,128 * 1024 * 1024),/Queued ZIP songs/);
 });
 test('SNDH, bounded ICE, default and per-track metadata, invalid data',async () => {
   assert.deepEqual(unpack(packLiteral(fixture())),fixture());

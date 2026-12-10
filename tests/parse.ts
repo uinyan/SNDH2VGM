@@ -10,9 +10,9 @@ export function parse(input: Uint8Array, collect = true) {
   assert.deepEqual([...b.subarray(0x78,0x7a)],[16,1]);
   const start = 0x34+u32(0x34), loop = u32(0x1c) ? 0x1c+u32(0x1c) : -1;
   const writes: number[][] = [];
-  let p = start, t = 0, loopTime = -1, count = 0;
+  let p = start, t = 0, loopTime = -1, loopWrite = -1, count = 0;
   for (;;) {
-    if (p === loop) loopTime = t;
+    if (p === loop) {loopTime = t; loopWrite = count;}
     const op = b[p++];
     if (op === 0x66) break;
     if (op === 0xa0) {
@@ -31,5 +31,5 @@ export function parse(input: Uint8Array, collect = true) {
   assert.equal(u32(p+8)%2,0,'GD3 payload must consist of whole UTF-16LE code units');
   const tags = b.toString('utf16le',p+12).split('\0');
   assert.equal(tags.length,12); assert.equal(tags.pop(),'');
-  return {t,loopTime,writes,count,tags,commands:b.subarray(start,p)};
+  return {t,loopTime,loopWrite,writes,count,tags,commands:b.subarray(start,p)};
 }

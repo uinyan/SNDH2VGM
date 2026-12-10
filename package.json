@@ -1,6 +1,6 @@
 {
   "name": "sndh2vgm",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "private": true,
   "license": "GPL-2.0-only",
   "type": "module",
@@ -11,11 +11,12 @@
     "check": "tsc --noEmit",
     "build": "npm run check && bash scripts/distribution.sh && vite build --base=./",
     "preview": "vite preview",
-    "test": "tsx --test tests/engine.test.ts",
+    "test": "tsx --test tests/*.test.ts",
     "test:gui": "playwright test",
     "test:music": "tsx tests/music.ts"
   },
   "dependencies": {
+    "@zip.js/zip.js": "2.25.1",
     "fflate": "0.8.4"
   },
   "devDependencies": {

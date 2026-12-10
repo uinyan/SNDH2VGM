@@ -1,5 +1,148 @@
 # Verification
 
+## v0.2.1
+
+- The **33 GUI tests** use Chromium, Firefox and WebKit to verify production builds, including ZIP input and output, loop controls, cancellation, session replacement, links, the source download and 320 px layout. They check pale empty slots on initial load and after replacing a completed session, both blue and empty slots during an actual conversion, and all 16 blocks at each final color. `Warning` and `Failed` fit at 320 px, and the 100- and 500-file lists retain their 33 px collapsed row height.
+- A generated ICE loop and six archive inputs (Maniac, Treasure, both Plastic Pop variants, Wings of Death STE with a manual loop, and DMA-only 150 mph) matched pre-bump builds in both VGM and VGZ. All **564,933 PSG writes per format**, sample counts, loop positions, header offsets and warnings matched. Comparing the full uncompressed bytes found only the final digit of the GD3 creator changed, from `0` to `1`.
+- The production build and the build from extracted `source.tar.gz` produced identical application bundles, and **26/26 engine and ZIP tests** passed in both trees. Emscripten 4.0.21 rebuilt the embedded Wasm byte-for-byte (SHA-256 `35e0f5833121e91b44d59b459aa9591827e046046e2431cd743fb2796d866dea`). Native/libvgm fixture checks passed, including manual playback and four laps of the generated automatic loop.
+
+- The ZIP byte comparison against the previous download flow matched **9 VGM and 9 VGZ entries**, including headers and metadata. The sample includes a verified fixture loop, ICE input with a picked subsong and a manual loop, all-tracks conversion with duplicates/DMA and a failed input, plus Maniac, Plastic Pop (timer version) and a DMA-only rip.
+
+## v0.2.0: automatic loops (historical)
+
+All music was processed locally, outside the checkout. The tests distribute only generated scores, code, filenames and aggregate measurements. The older v0.1.0 tables below are baselines. For the algorithm, thresholds and comparison with five upstream implementations see [Architecture](ARCHITECTURE.md#automatic-psg-loop-detection).
+
+### Known answers and independent replay
+
+`tests/loop.test.ts` specifies event-time answers separately from the detector. Cases include a loop from zero, 75 s intro, 95 s period, rounded/wrong duration hints, short riff multiples, a later changed part, a finite or missing last lap, a quiet tail, static/silent channels, cumulative drift, same-time groups, R13 duplicates, changed persistent state and a boundary between writes quantized to one sample. It checks the separate 16 MiB tape limit and release. A candidate hash alone cannot pass these comparisons.
+
+The generated 68000 melody increments a pitch byte every PLAY and issues two identical R13 writes. At 50 Hz it wraps after 256 PLAYs: `54,524 → 41,123,212` CPU cycles, VGM samples `300 → 226,091`. At 25 Hz a second fixture's subsong 1 wraps in 256 PLAYs and subsong 2 in 128. Repeating the selection in reverse order gives both known lengths. An independent 1,024 Hz Timer A PCM stream between PLAY calls prevents accepting the melodic score alone. Additional cases cover manual seconds shorter than the verification horizon, TIME-only, missing duration, mixed/only DMA, positive/negative PSG activity, an exception during the ordinary interval vs. an exception only during replay, and discard/recovery after an injected Wasm trap. Fallback bytes are compared against an ordinary conversion of the same input.
+
+For each detected 2026 sample track, the independent parser follows the **encoded byte offset** and unrolls four laps. A fresh Atari run supplies the expected register/value words in bus order. Across the 16 detected files: **2,086,697 writes per format** compared (VGM and VGZ), no order/value difference, max **2 samples** of timing difference through lap four. This includes the intro. Four laps go beyond the three-lap acceptance check. No subjective listening score or perpetual recurrence is implied.
+
+We also decoded three laps through **libvgm `vgm2wav`** (`--loops 3 --fade 0`) and compared four laps against the MMU text trace of an **unpatched native** PSG play build (`tests/reference.c`). This is independent of the adapter's bus hook and VGM writer, but uses the same emulator model. All repeats had the expected PCM frame count (within one frame) and a non-silent window at each tested seam.
+
+| Input | Start / end, 44.1 kHz samples | Four-lap native writes | Max time error, samples |
+|---|---:|---:|---:|
+| Generated melody | 300 / 226,091 | 3,080 | 3 |
+| Plastic Pop (no timers) | 2,672 / 3,728,240 | 209,236 | 2 |
+| Maniac | 1,412,388 / 5,363,748 | 155,048 | 2 |
+| Magic Force | 149,388 / 5,907,084 | 347,751 | 2 |
+
+For the same two jumps, `loop-playback.ts` rendered a second, **linear** export from the running Atari program through libvgm. The largest absolute difference in 20 ms left-channel AC RMS windows within ±100 ms of either jump, divided by the largest reference window level, was **0.55%** (fixture), **0.50%** (Plastic Pop), **10.00%** (Maniac) and **9.72%** (Magic Force), identical for VGM and VGZ. Ordered writes matched even where waveforms differed. This is a local envelope comparison, not a click audibility test or sample-identical PCM claim.
+
+Repeating the eight decodes with the same libvgm player selecting its MAME AY core also produced the expected three-lap lengths. The corresponding window-level differences were **0.18%, 10.69%, 55.70%, 2.23%**. In particular, Maniac's repeat command stream was timing-verified, but its seam waveform was **not** close by this metric on both cores. These are two chip cores within one player; no listening panel or physical YM2149 was tested.
+
+The ordinary-output native/PCM regression also compared **534,396** writes in ten 20-second excerpts (tone, envelope, timer, both Plastic Pops, Purple Tone, Blink, Steps/150 mph, Sillyride, Wings of Death STE). There were 122,431 consecutive writes on the same output sample and 582 same-value R13 retriggers. Maximum original-to-VGM error was **11.33784 µs**. This half-sample first-pass figure is distinct from phase error after a VGM loop jump.
+
+### Archive timing and representative subsongs
+
+The [January 2026 long-name collection](https://sndh.atari.org/download.php) used for the 120-file baseline contained 5,897 inputs / 11,758 subsongs. Parsing all headers found 5,816 files with FRMS, 0 with TIME, 81 with neither; **11,620** subsongs had positive FRMS. This is a metadata count, not a playback test of all files. A 2025 comparison used the official `sndh2025_lf.zip` directory (5,690 SNDHs) and CRC-checked, same-path entries. The external examples copy of Steps/150 mph also uses TIME=307.
+
+Default subsong, Auto duration, Auto detect. Times below are **observed seconds from INIT**, not nominal `FRMS/rate`. “No” means the observed suffix did not establish a repeat; it does not mean the composition never loops. In the old column, `180*` is fallback seconds, not a TIME tag. Three paths were absent from that yearly archive.
+
+| 2026 input | FRMS @ Hz | Ordinary → inspected s | 2026 result | 2025 ordinary s / result |
+|---|---:|---:|---|---|
+| Modmate/Plastic Pop (no timers) | 4,223 @ 50 | 84.480 → 254.751 | **0.060592 → 84.540592**, period 84.480000 s, three laps, max 192 cycles | — |
+| Modmate/Plastic Pop | 8,447 @ 100 | 84.490 → 92.492 | No | — |
+| Dma-Sc/Purple Tone | 10,786 @ 50 | 215.751 → 223.755 | No | — |
+| Cube/Blink | 39,892 @ 200 | 199.615 → 207.620 | No | 199 / no |
+| Tao/Sillyride | 32,656 @ 200 | 163.292 → 171.297 | No | 185 / no |
+| Mad Max/Warp Digi | 71,629 @ 50 | incomplete | **ordinary output exceeds 64 MiB**; no file | 180* / event budget, ordinary output |
+| Mad Max/Wings of Death STE | 10,752 @ 50 | 215.047 → 223.050 | No; PSG + DMA warning | 216 / no |
+| Tao/Steps/150 mph | 15,360 @ 50 | 307.209 → 315.213 | No | 307 / no |
+| Tao/Steps/The Powerman | 13,871 @ 50 | 277.428 → 285.430 | No | 267 / no |
+| Tao/Steps/Androids | 8,832 @ 50 | 176.649 → 184.650 | No | 177 / no |
+| Tao/Songs That Make U Go Mmh2/150 mph | 15,360 @ 50 | 307.209 → 315.214 | No | 180* / no |
+| Same collection / Powerman | 13,871 @ 50 | 277.428 → 285.430 | No | 180* / no |
+| Same collection / Androids | 8,832 @ 50 | 176.649 → 184.650 | No | 180* / no |
+| Tao/TSD_STe/150 mph | — | 180 → 180 | **Skipped**: DMA, no active PSG volume write | 180* / skipped |
+| Dma-Sc/DMA/Travellers | — | 180 → 188.002 | No; mixed, PSG only | 291 / candidate budget |
+
+A direct experiment anchored at the **first write after FRMS** found at most 13 matching consecutive register/value words for Plastic Pop (no timers), 7 for its timer version, 3 for Purple Tone and 6 for Steps/150 mph against the earlier run. This did **not** justify treating FRMS as a loop end. Allowing a search near the cut found the 52,302-write repeat of the first song; the actual repeat target and end are both later than a simple `start = 0, end = FRMS` assumption.
+
+### Detected boundaries in the systematic 2026 sample
+
+Default subsong, `[start,end)` in seconds rounded for display. All 16 passed register-state, raw-write, simultaneous-group, interval, cumulative phase and tail checks; every listed candidate had at least three complete laps. “Cycles” is the maximum cumulative phase error during acceptance. Magic Force needed general search: its repeat boundary was about 3.38 s after the ordinary cut. Maniac's 32 s intro is not part of its 89.6 s period.
+
+| Composer / file | Start | End | Period | Cycles |
+|---|---:|---:|---:|---:|
+| Bak Steve / Lands of Havoc | 0.20548 | 64.38548 | 64.18 | 188 |
+| Big Alec / Offbeat Demo Compilation Vol 1 | 0.18770 | 7.86770 | 7.68 | 188 |
+| Closs Timothy / Kid Gloves | 0.10646 | 51.30646 | 51.20 | 192 |
+| Crazy Q / Darwins Dilemma End | 0.16719 | 138.40719 | 138.24 | 188 |
+| Dark Angel / Magic Force | 3.38749 | 133.94749 | 130.56 | 188 |
+| Epic / Wonderful Scroll | 0.02734 | 80.66734 | 80.64 | 192 |
+| Frequent / Deep Blue | 0.51077 | 61.95077 | 61.44 | 188 |
+| Furniss Matt / Space Harrier II | 0.47984 | 18.47984 | 18.00 | 188 |
+| Illusion / Maniac | 32.02693 | 121.62693 | 89.60 | 188 |
+| Joseph Richard / Adventures of Robin Hood | 0.10888 | 46.18888 | 46.08 | 192 |
+| Mad Max / Ooh Crikey / Loader | 0.86593 | 37.54593 | 36.68 | 188 |
+| Sarek / Caprain Xeron Theme | 0.03004 | 44.83004 | 44.80 | 188 |
+| T1000 / Bits 53 | 0.02726 | 122.90726 | 122.88 | 188 |
+| Tebirod / No Cooper Vertical Rasters | 0.54748 | 8.22748 | 7.68 | 244 |
+| Thomas / Flu 4kb | 0.02521 | 80.02521 | 80.00 | 184 |
+| Unknown Composer / X32 / Pompom | 0.12678 | 10.84678 | 10.72 | 12 |
+
+### Search cost and browser behavior
+
+**Systematic sample.** One default subsong per file, same 120 paths and selection rule as the v0.1.0 baseline. Of the 120, 119 default subsongs had positive FRMS; one used 180 s fallback. A result hitting an *analysis* limit is still a complete ordinary VGM/VGZ. A failure of the *ordinary* interval has no output.
+
+| Outcome | 2026 (120 paths) | 2025 (118 matching paths) |
+|---|---:|---:|
+| Loop encoded | 16 | 19 |
+| No reliable loop in observed stream | 79 | 77 |
+| Analysis budget; ordinary output | 17 | 15 |
+| Skipped: no active PSG volume write | 5 | 5 |
+| Ordinary conversion failed | 3 | 2 |
+
+Of the 79 negative decisions in 2026, 61 lacked a matching suffix, 8 lacked a matching boundary state/group, 5 were short phrases, 4 differed in timing/sequence, and 1 had insufficient pitch evidence. Of 17 budget stops, 9 could not confirm enough laps, 6 had too many candidate patterns, and 2 exceeded event/time budgets. No probe exception or outer timeout occurred in the 2026 run. `Warp_Digi` exceeded the ordinary 64 MiB command limit; `Proto/DMA/CobraCOM` and `Tomchi/DMA/Fog` raised the same Atari exceptions as before. Both modes finished 112 files without warnings and 5 with warnings.
+
+**Regression:** all 117 successful No loop outputs had identical command SHA-256, total samples, write counts, DMA and warning counts to the pre-feature baseline. For the 101 exports without a detected loop, Auto and No loop also agreed on the command bytes, samples and raw/compressed sizes. The creator version changed in GD3, so a whole-file v0.1.0 hash is not an appropriate command-stream regression criterion.
+
+Three retained pre-feature exports were also rendered again with libvgm and compared to v0.2.0 at their original cuts. Stereo int16 PCM was byte-identical for Plastic Pop (3,726,025 samples, no loop), Wings of Death STE (882,000 samples plus its manual repeat from 88,200), and DMA-only MS3.0 (7,938,000 samples). This regression checks ordinary/manual playback separately from the timing tolerance on detected loops.
+
+| 2026, read/analyze → VGZ + independent parse/hash | Total wall s | Median s/file | 95th percentile s/file | Peak process RSS MiB |
+|---|---:|---:|---:|---:|
+| No loop | 486.93 | 1.32 | 13.19 | 189.70 |
+| Auto detect | 704.19 | 2.86 | 24.55 | 190.24 |
+
+These are separate sequential Node runs on a shared host, including failures; not browser or isolated CPU timings. Auto added **217.27 s (44.6%)** in these runs; 237.58 s was spent inside the probe/search phase. Per-subsong peak analysis buffers reached 23.32 MiB (No loop: zero); the difference between process high-water marks is not the cost of one tape. In separate development sweeps of the same 120 inputs, forced general vs. hint-first searches spent 216.96 vs. 243.23 s in analysis, both with the same 16 boundaries and 18,115 s of emulated replay. Fifteen of the final 16 decisions used the duration-assisted path, one needed general search. The hint did not provide an overall wall-time speedup on that sample.
+
+**2025 comparison:** `Pator/Aerations` and `Xrwwr/A_Letter_to_Sommarhack` were absent under the same paths. No selected old default subsong had FRMS; 35 had positive TIME, of which 2 exceeded the supported duration and fell back. Twelve of the 19 detected files shared cycle-identical boundaries with the 2026 set. The other seven old boundaries (seconds, `[start,end)`) were Lap/12 `[11.58610,184.38610)`, Cuddly Demos/Reset `[30.74590,184.34590)`, Union Demo/Pro BMX Simulator B `[7.74146,76.86146)`, Marcer/Treasure `[6.64197,51.44197)`, Starbuck/Atari Party `[15.60792,61.68792)`, Vidovic Augustin/Motogoto `[0.19160,78.27160)`, and Zerkman/We accidentally your Oculus `[15.64743,78.04743)`. Six had three confirmed laps and Zerkman had seven. A separate four-lap replay of **all 19** compared **3,347,783 writes per format** against fresh emulation, with exact order/values and a maximum difference of two VGM samples. The old run took 668.01 s; 98 ordinary successes without warnings, 18 with warnings, 2 Atari exceptions. Different rips, durations and observation windows limit cross-edition comparisons. **Detection counts are not correctness rates**: there is no archive-wide ground truth for a composer's intended repeat.
+
+Same host as the baseline (Apple M1 Pro, macOS 15.7.3, Node 23.10.0). A controlled engine comparison kept the input, track, ordinary cut, verification and replay budgets identical. Each column is **assisted / forced general**. MiB is the largest tape + suffix-index allocation reported during that run; it excludes Wasm and VGM output.
+
+| Input | Analysis wall s | Analysis MiB | Result |
+|---|---:|---:|---|
+| Plastic Pop (no timers) | 2.210 / 2.244 | 1.25 / 1.85 | Same seam |
+| Maniac | 1.758 / 1.781 | 1.00 / 1.46 | Same seam |
+| Magic Force | 3.240 / 3.276 | 3.13 / 3.13 | Both use general verification |
+| Purple Tone | 3.553 / 3.587 | 11.22 / 11.22 | No |
+| TSD_STe/150 mph | <0.001 / <0.001 | 0.125 / 0.125 | Skipped before replay |
+
+The hint can avoid allocating the Z-index when the raw suffix confirms the candidate; it does not remove the cost of running the Atari for three laps. On misses the fallback can cost more than going straight to general search. Results depend on the host and allocation/GC state.
+
+Production Playwright runs in Chromium, Firefox and WebKit covered both output formats, all three loop modes, per-subsong settings, ZIP input/output, ordinary failures, recoverable probe faults and cancellation **during** loop analysis. The cancelled batch had no download; the retry ZIP contained both detected and fallback tracks. The analysis indicator showed `…`, not 100%. 100/500-row layouts retained a 236 px list and 33 px collapsed rows on desktop; Manual controls remained usable without page overflow at 320 px.
+
+In separate fresh Chromium processes, the same two files (Plastic Pop no timers + Purple Tone, default subsongs, VGZ-in-ZIP) took **5.95 s No loop / 13.50 s Auto** from Convert to download-ready. With CDP process IDs and `ps` sampled at 250 ms, initial summed RSS was **272.2 / 271.8 MiB**, observed peak **314.5 / 331.2 MiB**, after Clear **306.5 / 328.0 MiB**. Each run created and terminated five workers. Only Auto's first ZIP entry had a loop. Process RSS can double-count shared memory, sampling can miss peaks, and Clear need not immediately return memory to the OS.
+
+**Distribution check:** 151 allowlisted members under `source.tar.gz`; checked file bytes against the source tree or pinned zip.js, owner/group, paths and the nested vendor archives. A clean extraction passed `npm ci`, Emscripten 4.0.21 relink (embedded module SHA-256 `35e0f5833121e91b44d59b459aa9591827e046046e2431cd743fb2796d866dea`), production build, **23/23 Node tests**, rebuilt native/libvgm compatibility tests, and **24/24 GUI tests** on the three browser engines. No real music, rendered outputs or traces were added to the distribution. Verification used local preview servers.
+
+### Reproduction
+
+`ROOT` below is a private long-filename collection root. Do not place it under `public/`. `batch.ts` uses the same systematic selection for both modes; the SHA-256 covers every command including waits and `66`. `loop-comparison.ts` holds the FRMS/TIME **output duration** fixed while varying only the candidate finder. Analysis wall times include replay but exclude the ordinary capture, output encoding and gzip.
+
+```sh
+AUTO_LOOP=0 node --import tsx tests/batch.ts "$ROOT"
+AUTO_LOOP=1 node --import tsx tests/batch.ts "$ROOT"
+node --import tsx tests/loop-comparison.ts "$ROOT" assisted
+node --import tsx tests/loop-comparison.ts "$ROOT" general
+# Supply files with known detected loops, or omit arguments for the synthetic melody:
+SNDH_REFERENCE=.work/reference-render VGM2WAV=.work/vgm-build/bin/vgm2wav \
+  node --import tsx tests/loop-playback.ts "$ROOT/Modmate/Plastic_Pop_(no_timers).sndh"
+```
+
 ## Repeat the tests
 
 ```sh
@@ -176,7 +319,17 @@ The audio script also runs the three synthetic controls. `VGM2WAV` and `SNDH_REF
 
 ## Browsers and remaining scope
 
-Playwright **1.56.1**, macOS, headless **Chromium 141.0.7390.37**, **Firefox 142.0.1** and **WebKit 26.0**. `tests/gui.spec.ts` exercises file chooser, actual drag/drop events, multiple adds/removals, all/individual tracks, single and batch downloads for both formats, ZIP contents, manual seconds/loops, an invalid loop in a batch, bad input, DMA warnings and killing/restarting a busy Worker.
+### Large queues and ZIP input (December 2026)
+
+- Production build on loopback, Chromium / Firefox / WebKit: selected 100 individual synthetic SNDHs, cleared the queue, then imported a single ZIP containing 500. At 1220 × 900 the list's inner height was **236 px**, and collapsed rows with long names were **33 px** in both runs. The header stayed visible at the last row; the settings, progress, download and console positions did not move between counts. Opening a filename by keyboard revealed the full name and default subsong. At 320 px there was no horizontal list or page overflow, and the final row could be removed.
+- Separate Chromium end-to-end run: 500 songs (half ICE-packed), five folders sharing basenames, plus a text file. **500 done, zero warnings or failures.** Saved the timestamped ZIP and independently parsed all 500 VGZ members, including numbered duplicates.
+- ZIP regression fixtures cover stored and deflated entries, raw/ICE, nested folders, ignored files/archives, identical entry paths with distinct contents, bad CRC, truncation, inconsistent declared size, file/aggregate expansion limits, excessive song/entry counts and the remaining queue allowance. The GUI checks that failure after a good member does not partially import the damaged ZIP; the next archive still loads.
+
+**Extraction memory.** In a separate process we built a 149,570-byte Deflate ZIP containing 64 synthetic songs padded to 2 MiB each. During the measurements only extraction ran; all **128 MiB** of returned `File` data were kept. On macOS, the production Chromium 141 worker went from **250.5 MiB** baseline to **477.7 MiB** sampled peak and **471.6 MiB** on delivery (sum of browser, renderer, GPU and network RSS from `ps`, sampled every 50 ms). The same import in Node 23.10.0 took **1.05 s**, with **106.3 MiB** process RSS before and a **295.5 MiB** process high-water mark. RSS includes runtime and Blob storage; shared pages may be counted more than once across processes and sampling can miss peaks. The 128 MiB limit is on retained song bytes, not process RSS.
+
+### Release baseline
+
+At this checkpoint, Playwright **1.56.1** ran headless **Chromium 141.0.7390.37**, **Firefox 142.0.1** and **WebKit 26.0** on macOS. The tests exercised file chooser, drag/drop, multiple adds/removals, all/individual tracks, single and batch downloads for both formats, ZIP contents, manual seconds/loops, an invalid loop in a batch, bad input, DMA warnings and killing/restarting a busy Worker. For current replacement and ZIP-only behavior, see [Pre-release workbench](#pre-release-workbench).
 
 Local run: **10/10** engine test groups and **15/15** browser tests (five scenarios on each of three engines, including an explicitly labelled but downloadable likely silent result) passed. TypeScript checks and production static build passed.
 

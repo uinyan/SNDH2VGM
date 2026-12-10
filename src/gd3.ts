@@ -1,5 +1,5 @@
 import type {Metadata} from './metadata';
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.1';
 export function gd3(m: Metadata, track: number, dma: boolean, likelySilent: boolean) {
   const name = m.names[track-1];
   let notes = '';
