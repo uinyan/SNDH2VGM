@@ -1,3 +1,4 @@
+<div align="center"><a href="https://uinyan.github.io/SNDH2VGM/"><img src="./screenshot.png" width="50%"></a></div>
 <h1 align="center">
   <a href="https://uinyan.github.io/SNDH2VGM/">▶ Open SNDH2VGM</a>
 </h1>
