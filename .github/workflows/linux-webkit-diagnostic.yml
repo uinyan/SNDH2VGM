@@ -1,0 +1,37 @@
+name: Linux WebKit diagnostics
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci
+      - name: Build with the checked-in Wasm
+        run: npm run build
+        env:
+          VITE_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+      - run: npx playwright install --with-deps webkit
+      # The known native WPE WebKit crash is tracked separately from release CI:
+      # https://github.com/uinyan/SNDH2VGM/actions/runs/48567317798
+      - name: Run the Linux WebKit suite, including the 500-file test
+        id: gui
+        env:
+          DEBUG: pw:browser
+        run: |
+          date -u +%FT%TZ > "$RUNNER_TEMP/webkit-start"
+          npx playwright --version
+          jq '.browsers[] | select(.name == "webkit")' node_modules/playwright-core/browsers.json
+          npm run test:gui -- --project=webkit --workers=1
+      - name: Report native process crashes after a test failure
+        if: failure() && steps.gui.conclusion == 'failure'
+        run: |
+          sudo journalctl -k --since "$(cat "$RUNNER_TEMP/webkit-start")" --no-pager |
+            grep -Ei 'WebCore|WPEWebProcess|segfault|oom.kill|out of memory' || true

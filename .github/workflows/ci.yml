@@ -1,12 +1,23 @@
 name: Build and test
 on:
   push:
+    paths-ignore:
+      - README.md
+      - ARCHITECTURE.md
+      - TESTING.md
+      - 'docs/**'
   pull_request:
+    paths-ignore:
+      - README.md
+      - ARCHITECTURE.md
+      - TESTING.md
+      - 'docs/**'
+  workflow_dispatch:
   workflow_call:
 permissions:
   contents: read
 jobs:
-  test:
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -31,9 +42,43 @@ jobs:
       - run: npm run build
         env:
           VITE_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
-      - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run test:gui
-      - if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+      # The GUI jobs and the separate Pages workflow consume this exact build.
+      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: dist
+  gui:
+    name: GUI (${{ matrix.browser_suite }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            browser_suite: Ubuntu Chromium + Firefox
+          - runner: macos-15
+            browser_suite: macOS WebKit
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/site
+      - name: Extract the build under test
+        run: |
+          mkdir -p dist
+          tar -xf "$RUNNER_TEMP/site/artifact.tar" -C dist
+      - if: runner.os == 'Linux'
+        run: |
+          npx playwright install --with-deps chromium firefox
+          npm run test:gui -- --project=chromium --project=firefox
+      - if: runner.os == 'macOS'
+        run: |
+          npx playwright install webkit
+          npm run test:gui -- --project=webkit
