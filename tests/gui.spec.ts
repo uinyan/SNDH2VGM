@@ -20,7 +20,7 @@ async function dropFiles(p:Page, files:ReturnType<typeof file>[]) {
   },files.map(({name,buffer})=>({name,buffer:[...buffer]})));
 }
 async function screenshot(p:Page, testInfo:TestInfo, name:string) {
-  if (testInfo.project.name === 'chromium')
+  if (!process.env.CI && testInfo.project.name === 'chromium')
     await p.screenshot({path:testInfo.outputPath(`${name}.png`),fullPage:true});
 }
 const emptySlot = [209,219,227,255];
@@ -50,7 +50,20 @@ async function emptyMeter(p:Page) {
   await expect(p.locator('#progress')).not.toHaveAttribute('data-result',/./);
   expect(await meterBlocks(p)).toEqual(Array(16).fill(emptySlot));
 }
-test.beforeEach(async ({page})=>{await page.goto('./');});
+test.beforeEach(async ({page})=>{
+  if (process.env.CI) {
+    page.on('crash',()=>console.error('Browser page crashed.'));
+    page.on('pageerror',error=>console.error(`Uncaught browser error: ${error.message}`));
+    page.on('console',message=>{
+      if (message.type() === 'error') console.error(`Browser console error: ${message.text()}`);
+    });
+    page.on('requestfailed',request=>{
+      const {pathname} = new URL(request.url());
+      console.error(`Browser request failed: ${request.method()} ${pathname}: ${request.failure()?.errorText}`);
+    });
+  }
+  await page.goto('./');
+});
 test('concise workbench copy, footer links and matching source at desktop and 320 px',async ({page:p},testInfo)=>{
   await p.setViewportSize({width:1220,height:920});
   const heading=p.getByRole('heading',{name:/^source files$/i});

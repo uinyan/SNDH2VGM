@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.22.0'
           cache: npm
@@ -43,7 +43,7 @@ jobs:
         env:
           VITE_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
       # The GUI jobs and the separate Pages workflow consume this exact build.
-      - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist
   gui:
@@ -60,13 +60,13 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.22.0'
           cache: npm
       - run: npm ci
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: github-pages
           path: ${{ runner.temp }}/site
@@ -75,10 +75,19 @@ jobs:
           mkdir -p dist
           tar -xf "$RUNNER_TEMP/site/artifact.tar" -C dist
       - if: runner.os == 'Linux'
-        run: |
-          npx playwright install --with-deps chromium firefox
-          npm run test:gui -- --project=chromium --project=firefox
+        run: npx playwright install --with-deps chromium firefox
       - if: runner.os == 'macOS'
+        run: npx playwright install webkit
+      - name: Run GUI tests
+        id: gui
         run: |
-          npx playwright install webkit
-          npm run test:gui -- --project=webkit
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            npm run test:gui -- --project=chromium --project=firefox
+          else
+            npm run test:gui -- --project=webkit
+          fi
+      - uses: ./.github/actions/playwright-diagnostics
+        if: ${{ !cancelled() && (steps.gui.outcome == 'success' || steps.gui.outcome == 'failure') }}
+        with:
+          name: playwright-${{ matrix.runner }}
+          failed: ${{ steps.gui.outcome == 'failure' }}

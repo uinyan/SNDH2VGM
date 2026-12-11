@@ -1,0 +1,29 @@
+name: Preserve Playwright diagnostics
+description: Upload reports and failed-attempt evidence only for failed or flaky GUI runs.
+inputs:
+  name:
+    description: Name of the diagnostic artifact.
+    required: true
+  failed:
+    description: Whether the Playwright step failed.
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: report
+      shell: bash
+      run: |
+        if [[ -f test-results/report.json ]]; then
+          flaky=$(jq -r '.stats.flaky > 0' test-results/report.json)
+          echo "flaky=$flaky" >> "$GITHUB_OUTPUT"
+        fi
+    - if: inputs.failed == 'true' || steps.report.outputs.flaky == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}
+        retention-days: 7
+        path: |
+          test-results/report.json
+          test-results/**/trace.zip
+          test-results/**/test-failed-*.png
+          test-results/**/error-context.md
