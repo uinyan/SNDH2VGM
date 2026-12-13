@@ -32,6 +32,12 @@ The ZIP result owns one Object URL and one local-time name, created only after t
 
 The importer validates decoded paths before extraction and retains both the original path for the row details and a safe relative directory for ZIP output. It rejects absolute/drive paths, dot or empty path segments, control bytes, song symlinks and paths over 224 UTF-8 bytes or 32 components. Backslashes in ordinary relative paths are separators. Portable name cleanup handles reserved device names, forbidden characters and terminal dots/spaces. Output paths reserve directories before files and compare full relative paths with Unicode normalization and case folding; equivalent folders share their first spelling and file collisions get a numeric suffix. Folder names never enter the converter or GD3.
 
+### Display language
+
+`src/locales/en.ts` defines the UI message shape, including functions for messages with parameters; `src/locales/ja.ts` implements the same type. `src/i18n.ts` chooses the language from `?lang=`, `sndh2vgm.language` in local storage, the first supported browser language, or English. Only a manual choice is stored. If the URL already contains `lang`, the switch updates that parameter in place. Both dictionaries are bundled in the main script, and Japanese glyphs use installed system fonts.
+
+The switch updates text, accessibility labels, and the current status in place. Input values, workers, file paths, and ZIP results have no language setting. The progress and result views format their latest state again after a switch; shared summary data is formatted in English for the Console. Timing validation exposes an error code for the UI while keeping the original English error text in the converter.
+
 ## Timing and VGM
 
 The canonical reference is the [VGM specification](https://vgmrips.net/wiki/VGM_Specification). The wiki served a bot-check page during development, so the fields were checked against the [VGMPlay specification text](https://github.com/vgmrips/vgmplay-legacy/blob/master/VGMPlay/vgmspec171.txt) and libvgm's decoder. **1.51** introduced the AY family and `A0 aa dd`; no later command is needed.

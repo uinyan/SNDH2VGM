@@ -1,5 +1,15 @@
 import type {Metadata} from './metadata';
 export const MAX_SECONDS = 1800;
+export const timingErrors = {
+  subsong:'Invalid subsong.',
+  duration:'Manual duration must be positive (at least one sample) and ≤1800 s.',
+  loopEnd:'Loop end is outside this track.',
+  loopStart:'Loop start must precede the end of this track.',
+};
+export type TimingIssue = keyof typeof timingErrors;
+export class TimingError extends Error {
+  constructor(readonly issue: TimingIssue) { super(timingErrors[issue]); }
+}
 export interface Options {
   format: 'vgm' | 'vgz'; duration?: number;
   autoLoop?: boolean;
@@ -8,7 +18,7 @@ export interface Options {
 export function tracks(m: Metadata, mode: 'default' | 'all' | number) {
   if (mode === 'all') return Array.from({length:m.count}, (_,i) => i+1);
   const n = mode === 'default' ? m.defaultTrack : mode;
-  if (!Number.isInteger(n) || n < 1 || n > m.count) throw Error('Invalid subsong.');
+  if (!Number.isInteger(n) || n < 1 || n > m.count) throw new TimingError('subsong');
   return [n];
 }
 export function timing(m: Metadata, track: number, opt: Options) {
@@ -18,7 +28,7 @@ export function timing(m: Metadata, track: number, opt: Options) {
   const warnings: string[] = [];
   let frames = 0, seconds = 180, source = '180 s fallback';
   if (opt.duration !== undefined) {
-    if (!valid(opt.duration)) throw Error('Manual duration must be positive (at least one sample) and ≤1800 s.');
+    if (!valid(opt.duration)) throw new TimingError('duration');
     seconds = opt.duration; source = 'manual';
   } else if (fr && valid(fr/m.rate)) {
     frames = fr; seconds = MAX_SECONDS; source = `FRMS: ${fr} play calls (nominal ${m.rate} Hz)`;
@@ -31,11 +41,11 @@ export function timing(m: Metadata, track: number, opt: Options) {
   if (opt.loop) {
     const {start,end} = opt.loop;
     if (end !== undefined) {
-      if (!valid(end) || end > seconds) throw Error('Loop end is outside this track.');
+      if (!valid(end) || end > seconds) throw new TimingError('loopEnd');
       seconds = end;
     }
     if (!Number.isFinite(start) || start < 0 || Math.round(start*44100) >= Math.round(seconds*44100))
-      throw Error('Loop start must precede the end of this track.');
+      throw new TimingError('loopStart');
   }
   return {seconds, frames, estimate:Math.min(seconds,estimate), source, warnings};
 }

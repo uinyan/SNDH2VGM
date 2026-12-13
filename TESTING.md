@@ -1,5 +1,14 @@
 # Verification
 
+## v0.2.3: English and Japanese UI
+
+- The existing GUI suite runs with `en-US`; `tests/i18n.spec.ts` exercises browser language detection, URL and storage precedence, blocked storage, keyboard access and offline switching without requests or navigation. `tests/i18n.test.ts` checks dictionary parity and the translation keys used in HTML, in addition to the TypeScript dictionary check at build time.
+- The UI tests switch languages during actual conversion and loop analysis, and check that the active worker, progress value, file selection, per-file subsong, settings, console, and completed ZIP survive the switch. They also exercise cancellation, warnings, partial failure, and manual re-download. English and Japanese exports are compared byte for byte (VGM and VGZ ZIP members), including paths, GD3, sample counts and loop positions. For independently run batches, the log comparison normalizes the ZIP timestamp and measured wall time only.
+- Layout checks cover 320 px, 390 px and desktop widths in both languages, including long Japanese filenames and wrapped ZIP error messages. The Japanese batch test converts 100 nested inputs and checks progress, English duration logs and the automatic download. The English 100/500-file regression tests remain in place.
+- A separate engine comparison against v0.2.2 matched 12 VGM/VGZ outputs (decompressing VGZ for comparison) apart from the deliberate GD3 creator bump, including Maniac, timer and DMA fixtures, manual looping, and a duration-limited loop analysis. The embedded Wasm, rebuilt with Emscripten 4.0.21, still matches SHA-256 `35e0f5833121e91b44d59b459aa9591827e046046e2431cd743fb2796d866dea`.
+- Local verification passed the production build, 28 existing engine/ZIP tests and one dictionary test, plus 51 existing and 21 new GUI checks across Chromium, Firefox and WebKit.
+- Comparing production builds with v0.2.2, the main JavaScript bundle grew by 7,144 bytes (2,894 bytes with gzip). HTML, JS, CSS, worker and favicon together grew by 9,551 bytes (3,511 bytes with gzip level 9, compressed per file). Both dictionaries ship with the main script; the distribution does not include downloaded fonts or remotely loaded translations.
+
 ## v0.2.2 workbench
 
 Before bumping the GD3 creator to `v0.2.2`, the production-browser comparison against the previous workbench unpacked both ZIPs and matched **16 VGM/VGZ files byte for byte** across four archive tracks (ordinary PSG, Maniac with an automatic loop, timer-version Plastic Pop and DMA-only playback) and four generated ICE, timer, mixed-DMA and envelope fixtures. The new directory paths were checked separately. The log durations match the independently decoded sample counts; e.g. Maniac is 5,363,748 samples, shown as `121.627 s`.

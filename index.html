@@ -5,10 +5,14 @@
 <title>SNDH2VGM — Atari ST music converter</title><link rel="stylesheet" href="./src/style.css"></head>
 <body><main>
 <header>
-  <div class="titlebar"><span>ATARI ST / YM2149</span><span class="rails" aria-hidden="true"></span>
-    <a id="repo" href="https://github.com/search?q=SNDH2VGM&amp;type=repositories">GitHub ↗</a></div>
+  <div class="titlebar"><span lang="en">ATARI ST / YM2149</span><span class="rails" aria-hidden="true"></span>
+    <a id="repo" lang="en" href="https://github.com/search?q=SNDH2VGM&amp;type=repositories">GitHub ↗</a>
+    <div class="language-selector" role="group" aria-label="Display language" data-i18n-aria="language">
+      <button type="button" data-language="en" lang="en" aria-label="English" aria-pressed="true">EN</button>
+      <button type="button" data-language="ja" lang="ja" aria-label="日本語" aria-pressed="false">JP</button>
+    </div></div>
   <div class="masthead"><div>
-    <h1><span class="sr-only">SNDH2VGM</span>
+    <h1 lang="en"><span class="sr-only">SNDH2VGM</span>
       <svg class="wordmark" aria-hidden="true" viewBox="0 0 47 7" fill="currentColor" shape-rendering="crispEdges">
         <path d="M0 1H1V0H5V1H2V3H4V4H5V6H4V7H0V6H3V4H1V3H0Z"/>
         <path transform="translate(6)" d="M0 0H2V2H3V3H4V0H5V7H4V6H3V4H2V7H0Z"/>
@@ -19,38 +23,39 @@
         <path transform="translate(36)" d="M0 1H1V0H5V1H2V6H4V4H3V3H5V7H1V6H0Z"/>
         <path transform="translate(42)" d="M0 0H1V1H2V2H3V1H4V0H5V7H4V3H3V4H2V3H1V7H0Z"/>
       </svg></h1>
-    <p>SNDH to VGM / VGZ Converter</p>
+    <p lang="en">SNDH to VGM / VGZ Converter</p>
   </div>
-  <a class="replay-logo" href="https://uinyan.com/replay89/"><img src="/logo.png" width="139" height="38" alt="REPLAY89"></a></div>
+  <a class="replay-logo" lang="en" href="https://uinyan.com/replay89/"><img src="/logo.png" width="139" height="38" alt="REPLAY89"></a></div>
 </header>
 <div class="workbench">
 <section aria-labelledby="input-title">
-<div class="source-heading"><h2 id="input-title"><span class="index" aria-hidden="true">01</span> Source files</h2>
-  <p class="source-note">(Local only, no uploads)</p></div>
+<div class="source-heading"><h2 id="input-title" lang="en"><span class="index" aria-hidden="true">01</span> Source files</h2>
+  <p class="source-note" data-i18n="localOnly">(Local only, no uploads)</p></div>
 <button id="drop">
   <svg class="disk" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" shape-rendering="crispEdges">
     <path fill-rule="evenodd" d="M2 2h17l3 3v17H2z M6 3v6h12V3z M5 13v7h14v-7z"/><path d="M13 3h3v5h-3zM7 15h10v1H7zM7 17h6v1H7z"/>
   </svg>
-  <span><strong>Drop SNDH or ZIP files here</strong><span class="drop-hint">or click to select files</span></span>
+  <span><strong data-i18n="drop">Drop SNDH or ZIP files here</strong><span class="drop-hint" data-i18n="pickFiles">or click to select files</span></span>
 </button>
 <input id="files" type="file" multiple hidden>
-<div class="section-head"><h3 id="list-title">Selected files <small id="count">0</small></h3><button id="clear" disabled>Clear all</button></div>
-<div class="scroll" tabindex="0" role="region" aria-labelledby="list-title"><table role="table" aria-labelledby="list-title"><thead><tr><th scope="col">File name</th><th scope="col">Subsongs</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
-<tbody id="rows"></tbody></table></div><p id="empty">No files selected.</p></section>
-<section aria-labelledby="settings-title"><h2 id="settings-title"><span class="index" aria-hidden="true">02</span> Conversion settings</h2><div class="fields">
-<label>Output format<select id="format"><option value="vgz">VGZ · gzip compressed</option><option value="vgm">VGM · uncompressed</option></select></label>
-<label>Subsongs<select id="mode"><option value="default">Default track</option><option value="all">All tracks</option><option value="pick">Select per file</option></select></label>
-<label>Duration<select id="duration"><option value="auto">Auto</option><option value="manual">Manual</option></select></label>
-<label id="seconds-label" hidden>Seconds<input type="number" id="seconds" min="0" max="1800" step="any" value="180" required></label>
-<label>Loop<select id="loop"><option value="auto">Auto detect</option><option value="none">No loop</option><option value="manual">Manual</option></select></label></div>
-<div class="fields" id="loop-fields" hidden><label>Loop start (seconds)<input type="number" id="start" min="0" step="any" value="0" required></label>
-<label>Loop end (seconds)<input type="number" id="end" step="any" placeholder="Track end"></label></div>
-<p class="hint" id="loop-hint">Falls back to no loop if undetected.</p>
-<p class="hint" id="manual-loop-hint" hidden>Loop times are in seconds from initialization. An empty end uses the track end.</p>
-<div class="actions"><button id="convert" class="primary" disabled>Convert</button><button id="cancel" hidden>Cancel</button></div>
+<div class="section-head"><h3 id="list-title"><span data-i18n="selectedFiles">Selected files</span> <small id="count">0</small></h3><button id="clear" data-i18n="clearFiles" disabled>Clear all</button></div>
+<div class="scroll" tabindex="0" role="region" aria-labelledby="list-title"><table role="table" aria-labelledby="list-title"><thead><tr><th scope="col" data-i18n="fileName">File name</th><th scope="col" data-i18n="subsongs">Subsongs</th><th scope="col" data-i18n="fileStatus">Status</th><th scope="col"><span class="sr-only" data-i18n="fileActions">Actions</span></th></tr></thead>
+<tbody id="rows"></tbody></table></div><p id="empty" data-i18n="noFiles">No files selected.</p></section>
+<section aria-labelledby="settings-title"><h2 id="settings-title" lang="en"><span class="index" aria-hidden="true">02</span> Conversion settings</h2><div class="fields">
+<label><span data-i18n="format">Output format</span><select id="format"><option value="vgz" data-i18n="vgz">VGZ · gzip compressed</option><option value="vgm" data-i18n="vgm">VGM · uncompressed</option></select></label>
+<label><span data-i18n="subsongs">Subsongs</span><select id="mode"><option value="default" data-i18n="defaultTrack">Default track</option><option value="all" data-i18n="allTracks">All tracks</option><option value="pick" data-i18n="pickTrack">Select per file</option></select></label>
+<label><span data-i18n="duration">Duration</span><select id="duration"><option value="auto" data-i18n="auto">Auto</option><option value="manual" data-i18n="manual">Manual</option></select></label>
+<label id="seconds-label" hidden><span data-i18n="seconds">Seconds</span><input type="number" id="seconds" min="0" max="1800" step="any" value="180" required aria-describedby="settings-error"></label>
+<label><span data-i18n="loop">Loop</span><select id="loop"><option value="auto" data-i18n="autoDetect">Auto detect</option><option value="none" data-i18n="noLoop">No loop</option><option value="manual" data-i18n="manualLoop">Manual</option></select></label></div>
+<div class="fields" id="loop-fields" hidden><label><span data-i18n="loopStart">Loop start (seconds)</span><input type="number" id="start" min="0" step="any" value="0" required aria-describedby="manual-loop-hint settings-error"></label>
+<label><span data-i18n="loopEnd">Loop end (seconds)</span><input type="number" id="end" step="any" placeholder="Track end" data-i18n-placeholder="trackEnd" aria-describedby="manual-loop-hint settings-error"></label></div>
+<p class="hint" id="loop-hint" data-i18n="loopHint">Falls back to no loop if undetected.</p>
+<p class="hint" id="manual-loop-hint" data-i18n="manualLoopHint" hidden>Loop times are in seconds from initialization. An empty end uses the track end.</p>
+<p class="hint" id="settings-error" role="status" hidden></p>
+<div class="actions" lang="en"><button id="convert" class="primary" disabled>Convert</button><button id="cancel" hidden>Cancel</button></div>
 <div class="statusbar">
   <div class="meter">
-    <progress id="progress" max="1" value="0" aria-label="Conversion progress"></progress>
+    <progress id="progress" max="1" value="0" aria-label="Conversion progress" data-i18n-aria="progress"></progress>
     <svg viewBox="0 0 160 8" preserveAspectRatio="none" aria-hidden="true">
       <path d="M10 0v8 M20 0v8 M30 0v8 M40 0v8 M50 0v8 M60 0v8 M70 0v8 M80 0v8 M90 0v8 M100 0v8 M110 0v8 M120 0v8 M130 0v8 M140 0v8 M150 0v8" vector-effect="non-scaling-stroke"/>
     </svg>
@@ -58,13 +63,13 @@
   <span id="percent" aria-hidden="true">0%</span>
   <p id="status" aria-live="polite">Ready.</p>
 </div></section>
-<section class="output-panel" aria-labelledby="output-title"><h2 id="output-title"><span class="index" aria-hidden="true">03</span> Downloads</h2>
-<div id="downloads"><button id="download" class="download primary" disabled>Download</button>
+<section class="output-panel" aria-labelledby="output-title"><h2 id="output-title" lang="en"><span class="index" aria-hidden="true">03</span> Downloads</h2>
+<div id="downloads"><button id="download" lang="en" class="download primary" disabled>Download</button>
 <p id="download-note" hidden></p></div></section>
-<section class="console-panel" aria-labelledby="console-title"><div class="section-head"><h2 id="console-title"><span class="index" aria-hidden="true">04</span> Console</h2>
-<div class="console-tools"><label class="check"><input id="debug" type="checkbox" autocomplete="off"> DEBUG ON</label><button id="copy">Copy log</button><button id="clear-log">Clear log</button></div></div>
-<pre id="console" tabindex="0" aria-label="Conversion log"></pre></section>
+<section class="console-panel" aria-labelledby="console-title"><div class="section-head"><h2 id="console-title" lang="en"><span class="index" aria-hidden="true">04</span> Console</h2>
+<div class="console-tools"><label class="check" lang="en"><input id="debug" type="checkbox" autocomplete="off"> DEBUG ON</label><button id="copy" data-i18n="copyLog">Copy log</button><button id="clear-log" data-i18n="clearLog">Clear log</button></div></div>
+<pre id="console" tabindex="0" aria-labelledby="log-label" lang="en"></pre><span id="log-label" class="sr-only" data-i18n="conversionLog">Conversion log</span></section>
 </div>
-<footer><p>SNDH2VGM v0.2.2 · <a href="./notices/LICENSE">GPL-2.0-only</a> ·
+<footer lang="en"><p>SNDH2VGM v0.2.3 · <a href="./notices/LICENSE">GPL-2.0-only</a> ·
 Powered by <a href="https://github.com/frno7/psgplay">PSG play</a> and fflate · <a href="./notices/THIRD_PARTY_LICENSES.md">Credits</a> · <a href="https://x.com/ui_nyan">@ui_nyan</a></p></footer>
 </main><script type="module" src="./src/main.ts"></script></body></html>

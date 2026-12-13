@@ -27,7 +27,7 @@ test('VGM header, absolute quantization, waits, loop inside a wait, UTF-16LE GD3
   const r = parse(enc.finish(hz*1800,tag));
   for (let i=0;i<r.count;i++) assert.deepEqual(r.writes[i],[Math.round(Math.floor(i*1799*hz/6000)*44100/hz),13,9]);
   assert.equal(r.t,1800*44100); assert.equal(r.loopTime,70000); assert.equal(r.count,6000);
-  assert.deepEqual(r.tags,['試験🎵 — Second','','','','Atari ST','','Fixture','','2026','SNDH2VGM v0.2.2','']);
+  assert.deepEqual(r.tags,['試験🎵 — Second','','','','Atari ST','','Fixture','','2026','SNDH2VGM v0.2.3','']);
 });
 test('standard short and long waits, no sorting or deduplication at coincident times',() => {
   const e = new VgmEncoder({cpuHz:44100,psgHz:2002653},0);

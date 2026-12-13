@@ -127,7 +127,7 @@ test('concise workbench copy, footer links and matching source at desktop and 32
   await expect(hint).toHaveText('Falls back to no loop if undetected.');
   await expect(hint).toHaveCSS('font-size','12px');
   await expect(p.locator('#console')).toHaveText('[INFO] Ready.');
-  await expect(footerLine).toHaveText('SNDH2VGM v0.2.2 · GPL-2.0-only · Powered by PSG play and fflate · Credits · @ui_nyan');
+  await expect(footerLine).toHaveText('SNDH2VGM v0.2.3 · GPL-2.0-only · Powered by PSG play and fflate · Credits · @ui_nyan');
   for (const [name,href] of Object.entries({
     'GPL-2.0-only':'./notices/LICENSE','PSG play':'https://github.com/frno7/psgplay',
     Credits:'./notices/THIRD_PARTY_LICENSES.md','@ui_nyan':'https://x.com/ui_nyan'
@@ -176,7 +176,7 @@ test('single, manual loop, selected track, rerun as VGM and clear',async ({page:
     expect(Object.keys(outputs)).toEqual([name]);
     expect(r.bytes.readUInt16LE(8)).toBe(format==='vgz' ? 0 : 8);
     const d=parse(outputs[name]); expect(d.loopTime).toBe(8820); expect(d.t).toBe(35280);
-    expect(d.tags[0]).toContain('First'); expect(d.tags[9]).toBe('SNDH2VGM v0.2.2');
+    expect(d.tags[0]).toContain('First'); expect(d.tags[9]).toBe('SNDH2VGM v0.2.3');
     durations(await p.locator('#console').innerText(),outputs);
     const history=await progressHistory(p);
     monotonic(history);
@@ -411,7 +411,7 @@ test('new selections replace the session once, preserve settings and revoke the 
   await p.locator('#files').setInputFiles(file('First melody.sndh',fixture({melody:true,frames:256})));
   await ready(p);
   await expect(p.locator('#convert.next-action')).toHaveCount(1);
-  await expect(p.locator('footer')).toContainText('SNDH2VGM v0.2.2');
+  await expect(p.locator('footer')).toContainText('SNDH2VGM v0.2.3');
   await expect(p.locator('#rows td[data-state]')).toHaveText('Pending');
   await emptyMeter(p);
   await screenshot(p,testInfo,'files-loaded');

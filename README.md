@@ -9,6 +9,8 @@ Batch-convert Atari ST SNDH files (raw or ICE! 2.4-packed) to VGM or gzip-compre
 
 **v0.2.2** adds automatic ZIP downloads, preserves folders from ZIP input, and displays the duration of each exported track. The progress readout reserves two lines below the meter so it stays in place when conversion or loop analysis begins.
 
+**v0.2.3** adds a [Japanese interface](https://uinyan.github.io/SNDH2VGM/?lang=ja). Use **EN / JP** in the title bar to switch without interrupting a batch. A `?lang=ja` or `?lang=en` URL overrides your saved choice; otherwise the app uses your saved choice or browser language. The Console keeps all logs in English.
+
 ## Convert music
 
 1. Drop SNDH files or ZIP archives onto the page, or click to select them. Each new selection replaces the previous file list, results and log while keeping your settings. Open a filename in the list to see its full name, source path (for ZIPs) and default subsong.
@@ -33,7 +35,7 @@ Imports run locally. Each archive is limited to 128 MiB, 8,192 directory entries
 
 - VGM 1.51 records ordered YM2149 writes at the emulator's **2,002,653 Hz** PSG clock. VGM time is measured in **1/44,100 s (22.68 µs)** steps. Closely spaced writes can land on the same sample; their order and repeated envelope triggers are preserved. Playback can differ by player or chip.
 - **STE DMA audio is excluded.** DMA transfers and interrupts still run. A mixed track keeps its PSG part; a DMA-only track can produce a valid but silent file. The GUI marks outputs with no active PSG volume write as **likely silent**.
-- GD3 carries the source title, subsong name, composer and year when available. The creator is **SNDH2VGM v0.2.2**. A short note identifies excluded DMA; conversion diagnostics go to the console.
+- GD3 carries the source title, subsong name, composer and year when available. The creator is **SNDH2VGM v0.2.3**, regardless of display language. A short note identifies excluded DMA; conversion diagnostics go to the console.
 
 In a systematic 120-file test of the 2026 collection, **23 files received a loop** (16 at the v0.2.0 tag), 94 were exported without a loop and 3 failed ordinary conversion. These counts describe the selected default subsongs; the archive has no reference loop boundaries for scoring musical correctness. See the [pre-release comparison](tests/LOOP-STUDY.md), [playback tests](TESTING.md#v020-automatic-loops) and [architecture and limits](ARCHITECTURE.md#automatic-psg-loop-detection).
 

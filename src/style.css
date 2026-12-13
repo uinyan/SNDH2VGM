@@ -19,7 +19,8 @@
   --small: .5rem;
   --gap: .75rem;
   --pad: 1rem;
-  --mono: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  --latin-mono: ui-monospace, "Cascadia Mono", Menlo, Consolas;
+  --mono: var(--latin-mono), monospace;
   --label: 700 .8125rem/1.35 var(--mono);
   font: 100%/1.45 var(--mono);
   color: var(--ink);
@@ -27,6 +28,10 @@
   /* The 4×4 dither from the Atari ST workbench, recolored for this desktop. */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Cpath fill='%239eacb9' d='M1 1h2v2H1z'/%3E%3Cpath fill='%239fadba' d='M2 1h1v1H2zM1 2h1v1H1z'/%3E%3C/svg%3E");
 }
+:lang(ja) {
+  --mono: var(--latin-mono), "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, "Noto Sans CJK JP", monospace;
+}
+[lang="en"] { --mono: var(--latin-mono), monospace; }
 
 * { box-sizing: border-box; }
 body {
@@ -66,6 +71,13 @@ a { color: var(--steel); text-underline-offset: .16em; }
   background: var(--steel);
   font: var(--label);
   letter-spacing: .09em;
+  white-space: nowrap;
+}
+.language-selector { display: flex; gap: .125rem; }
+.language-selector button {
+  min-height: 1.5rem;
+  padding: 0 .3rem;
+  font: var(--label);
 }
 .rails {
   flex: 1;
@@ -165,6 +177,10 @@ button, #repo {
 }
 button:enabled:hover, #repo:hover { background: var(--paper); }
 button:enabled:active, #repo:active { border-color: var(--recessed); }
+.language-selector button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--recessed);
+}
 button:disabled, #drop:disabled { color: #47555f; background: #cbd3da; cursor: default; }
 select, input { border-color: var(--recessed); background: var(--paper); }
 :focus-visible {
@@ -288,6 +304,7 @@ summary { padding: .5rem .125rem; font: var(--label); cursor: pointer; }
 }
 .check input:checked::before { content: "✓"; font: var(--label); }
 .hint { margin-bottom: var(--gap); }
+#settings-error { color: #812e32; }
 .actions { margin: var(--gap) 0; }
 .primary { padding-inline: var(--pad); }
 .primary:enabled { color: var(--ink); background: var(--accent); }
@@ -366,6 +383,7 @@ progress::-moz-progress-bar { background: var(--fill); }
   .check input { appearance: auto; }
   .check input:checked::before { content: none; }
   .primary.next-action:enabled { border: 2px double Highlight; }
+  .language-selector button[aria-pressed="true"] { border: 2px double Highlight; }
 }
 
 .output-panel, .console-panel { grid-column: 1 / -1; }
@@ -415,6 +433,8 @@ footer {
 }
 @media (max-width: 34rem) {
   :root { --pad: .75rem; --gap: .5rem; }
+  .titlebar { gap: .25rem; padding-inline: .375rem; letter-spacing: normal; }
+  #repo { padding-inline: .3rem; }
   .masthead { padding-block: .4rem; }
   .wordmark { width: 11.75rem; }
   .masthead p { font-size: .8125rem; }
@@ -448,4 +468,5 @@ footer {
 @media (pointer: coarse) {
   button, td button, select, input, .download, #repo, summary { min-height: 2.75rem; }
   .replay-logo, td select { min-height: 2.75rem; }
+  .language-selector button { min-height: 1.5rem; }
 }

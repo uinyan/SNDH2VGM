@@ -1,7 +1,9 @@
 import {downloadName, OutputPaths} from './archive';
 import {conversionConsole} from './console';
+import {copy, localize} from './i18n';
+import {en, type Copy, type Label} from './locales/en';
 import type {Metadata} from './metadata';
-import {timing, tracks, type Options} from './timing';
+import {timing, TimingError, tracks, type Options, type TimingIssue} from './timing';
 import type {Mode, Output, Reply, Request} from './protocol';
 import type {ZipImport} from './zip-input';
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -18,7 +20,7 @@ const repo = import.meta.env.VITE_REPOSITORY_URL;
 if (repo) el<HTMLAnchorElement>('repo').href = repo;
 interface Row {
   file: File; source?: string; directory?: string; inputError?: string; meta?: Metadata;
-  state: string; track?: number; element?: HTMLTableRowElement;
+  state: RowState; track?: number; element?: HTMLTableRowElement;
 }
 interface Download { url: string; name: string }
 const rows: Row[] = [];
@@ -26,17 +28,36 @@ let busy = false, cancelled = false, abort: (() => void) | undefined;
 let result: Download | undefined;
 let failedArchives = 0, rejectedSongs = 0;
 let nextAction: 'convert' | 'download' | undefined;
+let validationIssue: TimingIssue | undefined;
+let exportCount: number | undefined;
+let paintStatus = () => { status.textContent = copy().ui.ready; };
 const fileShare = .98; // Reserve the last 2% for ZIP creation and publication.
 const phases = {
-  convert:['Converting file','Converting'], loop:['Analyzing loop','Loop analysis'],
-  encode:['Encoding file','Converting'], compress:['Compressing file','Compressing']
+  convert:['convertFile','Converting'], loop:['analyzeLoop','Loop analysis'],
+  encode:['encodeFile','Converting'], compress:['compressFile','Compressing']
 } as const;
+const rowLabels = {
+  Pending:['pending'], Analyzing:['pending','inspecting'],
+  Converting:['converting'], 'Loop analysis':['converting','loopAnalysis'],
+  Compressing:['converting'], Done:['done'], 'Done with warnings':['warning','doneWithWarnings'],
+  'Warning: includes likely silent PSG':['warning','silentWarning'], Failed:['failed'], Cancelled:['cancelled'],
+} as const satisfies Record<string,readonly [Label,Label?]>;
+type RowState = keyof typeof rowLabels;
 
 function setProgress(fraction: number) {
   if (bar.value !== fraction) bar.value = fraction;
   const wholePercent = bar.value === 1 ? 100 : Math.min(99,Math.round(bar.value*100));
   const label = `${wholePercent}%`;
   if (percent.textContent !== label) percent.textContent = label;
+}
+function setStatus(message: (text: Copy) => string, tooltip = false) {
+  paintStatus = () => {
+    const label = message(copy());
+    status.textContent = label;
+    if (tooltip) status.title = label;
+    else status.removeAttribute('title');
+  };
+  paintStatus();
 }
 function conversionStatus() {
   const phase = document.createElement('span');
@@ -48,22 +69,32 @@ function conversionStatus() {
   details.className = 'status-details';
   fileLine.append(filename,details);
   status.replaceChildren(phase,fileLine);
-  return (label: string, name = '', track?: number, seconds?: number) => {
-    const time = seconds === undefined ? '' : ` · ${seconds.toFixed(2)} s`;
-    const detail = track === undefined ? '' : ` · subsong ${track}${time}`;
-    if (phase.textContent !== label) phase.textContent = label;
-    if (filename.textContent !== name) filename.textContent = name;
-    if (details.textContent !== detail) details.textContent = detail;
-    const title = name ? `${label}\n${name}${detail}` : label;
-    if (status.title !== title) status.title = title;
+  return (message: (text: Copy) => string, name = '', track?: number, seconds?: number) => {
+    const time = seconds?.toFixed(2);
+    paintStatus = () => {
+      const text = copy();
+      const label = message(text);
+      const detail = track === undefined ? '' : text.trackProgress(track,time);
+      if (phase.textContent !== label) phase.textContent = label;
+      if (filename.textContent !== name) filename.textContent = name;
+      if (details.textContent !== detail) details.textContent = detail;
+      const title = name ? `${label}\n${name}${detail}` : label;
+      if (status.title !== title) status.title = title;
+    };
+    paintStatus();
   };
+}
+function paintDownloadNote() {
+  const note = el('download-note');
+  note.hidden = exportCount === undefined;
+  note.textContent = exportCount === undefined ? '' : copy().exported(exportCount);
 }
 function downloadsReset() {
   if (result) URL.revokeObjectURL(result.url);
   result = undefined;
   button('download').textContent = 'Download';
-  el('download-note').hidden = true;
-  el('download-note').textContent = '';
+  exportCount = undefined;
+  paintDownloadNote();
 }
 function resetSession() {
   rows.length = 0;
@@ -73,7 +104,7 @@ function resetSession() {
   delete bar.dataset.result;
   setProgress(0);
   consoleLog.clear();
-  el('status').textContent = 'Ready.';
+  setStatus(text => text.ui.ready);
 }
 function conversionSettings() {
   const options: Options = {format:select('format').value as Options['format']};
@@ -86,49 +117,67 @@ function conversionSettings() {
 function trackMode(row: Row, mode: string): Mode {
   return mode === 'pick' ? row.track ?? row.meta?.defaultTrack ?? 1 : mode as Mode;
 }
+function paintValidation() {
+  const message = el('settings-error');
+  const label = validationIssue === undefined ? '' : copy().validation[validationIssue];
+  if (message.textContent !== label) message.textContent = label;
+  message.hidden = !label;
+}
 function updateActions() {
   const convert = button('convert'), download = button('download');
   const {options,mode} = conversionSettings();
+  let issue: TimingIssue | undefined;
   convert.disabled = busy || !rows.some(row => {
     const meta = row.meta;
     return meta && tracks(meta,trackMode(row,mode)).some(track => {
       try { timing(meta,track,options); return true; }
-      catch { return false; }
+      catch (error) {
+        if (error instanceof TimingError) issue ??= error.issue;
+        return false;
+      }
     });
   });
+  validationIssue = !busy && convert.disabled ? issue : undefined;
+  paintValidation();
   download.disabled = busy || !result;
   convert.classList.toggle('next-action',nextAction === 'convert' && !convert.disabled);
   download.classList.toggle('next-action',nextAction === 'download' && !download.disabled);
 }
-function showSubsongs(row: Row) {
+function paintSubsongDetails(row: Row) {
   const tr = row.element!, cell = tr.cells[1], m = row.meta;
   const info = tr.querySelector<HTMLElement>('.file-info')!;
+  const choices = cell.querySelector('select'), text = copy();
   const defaultName = m?.names[m.defaultTrack-1];
-  const description = m ? `${m.count} ${m.count === 1 ? 'subsong' : 'subsongs'} · default ${m.defaultTrack}${defaultName ? ' · '+defaultName : ''}` : '';
-  const showInfo = (selection = '') => {
-    info.textContent = [row.source,description,selection].filter(Boolean).join('\n');
-  };
+  const description = m ? `${text.subsongDescription(m.count,m.defaultTrack)}${defaultName ? ' · '+defaultName : ''}` : '';
+  const picked = choices?.selectedOptions[0]?.text;
   cell.title = description;
+  choices?.setAttribute('aria-label',text.subsongFor(row.file.name));
+  info.textContent = [row.source,description,picked ? text.selectedTrack(picked) : ''].filter(Boolean).join('\n');
+}
+function showSubsongs(row: Row) {
+  const cell = row.element!.cells[1], m = row.meta;
   cell.textContent = m ? String(m.count) : '—';
-  showInfo();
   if (m && select('mode').value === 'pick') {
     const choices = document.createElement('select');
-    choices.setAttribute('aria-label',`Subsong for ${row.file.name}`);
     for (let i=1; i<=m.count; i++) choices.add(new Option(`${i}${m.names[i-1] ? ' · '+m.names[i-1] : ''}`,String(i)));
     choices.value = String(row.track ?? m.defaultTrack); choices.disabled = busy;
-    const selected = () => showInfo(`Selected: ${choices.selectedOptions[0].text}`);
-    choices.onchange = () => {row.track = +choices.value; selected(); updateActions();};
-    selected(); cell.replaceChildren(choices);
+    choices.onchange = () => {row.track = +choices.value; paintSubsongDetails(row); updateActions();};
+    cell.replaceChildren(choices);
   }
+  paintSubsongDetails(row);
 }
-function state(row: Row, value: string) {
+function state(row: Row, value: RowState) {
   row.state = value;
   const cell = row.element!.cells[2];
-  cell.title = cell.dataset.state = value;
-  if (value === 'Done with warnings' || value.startsWith('Warning:')) cell.textContent = 'Warning';
-  else if (value === 'Analyzing') cell.textContent = 'Pending';
-  else if (value === 'Compressing' || value === 'Loop analysis') cell.textContent = 'Converting';
-  else cell.textContent = value;
+  const [label,title] = rowLabels[value], {ui} = copy();
+  cell.dataset.state = value;
+  cell.title = ui[title ?? label];
+  cell.textContent = ui[label];
+}
+function paintRemove(row: Row, remove: HTMLButtonElement) {
+  const text = copy();
+  remove.textContent = text.ui.remove;
+  remove.setAttribute('aria-label',text.removeFile(row.file.name));
 }
 function render() {
   el('count').textContent = String(rows.length);
@@ -147,8 +196,7 @@ function render() {
     tr.insertCell(); showSubsongs(row);
     tr.insertCell(); state(row,row.state);
     const remove = document.createElement('button');
-    remove.textContent = 'Remove'; remove.disabled = busy;
-    remove.setAttribute('aria-label',`Remove ${row.file.name}`);
+    paintRemove(row,remove); remove.disabled = busy;
     remove.onclick = () => {
       const index = rows.indexOf(row);
       const focused = document.activeElement === remove;
@@ -218,7 +266,7 @@ async function load(files: Iterable<File>) {
   for (const file of selected) {
     if (cancelled) break;
     if (/\.zip$/i.test(file.name) || ['application/zip','application/x-zip-compressed'].includes(file.type)) {
-      status.textContent = status.title = `Opening ${file.name}`;
+      setStatus(text => text.openArchive(file.name),true);
       try {
         let imported: ZipImport | undefined;
         await job({kind:'unzip',file,queuedBytes},m => {
@@ -243,7 +291,7 @@ async function load(files: Iterable<File>) {
   render();
   for (const row of added) {
     if (cancelled) {row.state = 'Cancelled'; continue;}
-    state(row,'Analyzing'); status.textContent = status.title = `Analyzing ${row.file.name}`;
+    state(row,'Analyzing'); setStatus(text => text.inspectFile(row.file.name),true);
     try {
       await job({kind:'inspect',file:row.file}, m => {if (m.kind === 'meta') row.meta = m.meta;});
       showSubsongs(row); state(row,'Pending');
@@ -255,14 +303,15 @@ async function load(files: Iterable<File>) {
     }
   }
   delete status.dataset.loadingFile;
-  status.removeAttribute('title');
-  status.textContent = cancelled ? 'Cancelled.' :
-    failedArchives || rejectedSongs ? `${zipInputSummary()} See console.` : 'Ready.';
+  if (cancelled) setStatus(text => text.ui.cancelledMessage);
+  else if (failedArchives || rejectedSongs) {
+    setStatus(text => `${zipInputSummary(text)} ${text.ui.seeConsole}`);
+  } else setStatus(text => text.ui.ready);
   nextAction = 'convert';
   lock(false);
 }
-function zipInputSummary() {
-  return `ZIP input: ${failedArchives} failed archive(s), ${rejectedSongs} rejected song(s).`;
+function zipInputSummary(text: Copy) {
+  return text.zipInput(failedArchives,rejectedSongs);
 }
 function downloadZip(download: Download) {
   const link = document.createElement('a');
@@ -293,12 +342,11 @@ async function run() {
         setProgress(fileShare*(i+1)/rows.length);
         continue;
       }
-      const fileLabel = `${i+1}/${rows.length}:`;
-      const prefix = `Converting file ${fileLabel}`;
+      const position = `${i+1}/${rows.length}`;
       const selected = trackMode(row,mode);
       const firstTrack = selected === 'all' ? 1 : selected === 'default' ? row.meta?.defaultTrack : selected;
-      workingStatus(prefix,row.file.name,firstTrack,0);
-      log('INFO',`${prefix} ${row.file.name}`,true);
+      workingStatus(text => text.convertFile(position),row.file.name,firstTrack,0);
+      log('INFO',`${en.convertFile(position)} ${row.file.name}`,true);
       state(row,'Analyzing');
       let warns = false, likelySilent = false;
       const before = outputs.length;
@@ -310,7 +358,7 @@ async function run() {
             if (row.state !== rowState) state(row,rowState);
             setProgress(Math.max(bar.value,fileShare*(i+m.fraction)/rows.length));
             const time = m.seconds ?? (m.phase === 'loop' ? 0 : undefined);
-            workingStatus(`${action} ${fileLabel}`,row.file.name,m.track,time);
+            workingStatus(text => text[action](position),row.file.name,m.track,time);
           }
           if (m.kind === 'output') {
             if (totalBytes+m.output.bytes.length > 128*1024*1024) {
@@ -339,7 +387,7 @@ async function run() {
       if (!cancelled) setProgress(fileShare*(i+1)/rows.length);
     }
     if (!cancelled && outputs.length) {
-      workingStatus('Creating ZIP…'); log('INFO',`Packing ${outputs.length} output(s).`,true);
+      workingStatus(text => text.ui.zipCreating); log('INFO',`Packing ${outputs.length} output(s).`,true);
       let zipBytes: Uint8Array<ArrayBuffer> | undefined;
       await job({kind:'zip',files:outputs},m => {
         if (m.kind !== 'zip') return;
@@ -356,28 +404,30 @@ async function run() {
       }
     }
     if (!cancelled) {
-      const summary = `Files : ${success} done, ${warnings} warnings, ${failed} failed.` +
-        (inputErrors ? ` ${zipInputSummary()}` : '');
+      const summary = (text: Copy) => text.results(success,warnings,failed) +
+        (inputErrors ? ` ${zipInputSummary(text)}` : '');
       bar.dataset.result = failed || inputErrors ? 'failure' : warnings ? 'warning' : 'success';
       setProgress(1);
-      el('status').textContent = summary; log(undefined,summary);
+      setStatus(summary); log(undefined,summary(en));
       if (result) {
         nextAction = 'download';
         if (failed || warnings || inputErrors) {
-          const note = el('download-note');
-          note.textContent = `${outputs.length} ${outputs.length === 1 ? 'file' : 'files'} exported. Check console for details.`;
-          note.hidden = false;
+          exportCount = outputs.length;
+          paintDownloadNote();
         }
       }
-    } else el('status').textContent = 'Cancelled.';
+    } else setStatus(text => text.ui.cancelledMessage);
   } catch(e) {
     downloadsReset();
-    el('status').textContent = cancelled ? 'Cancelled.' : errorText(e);
-    if (!cancelled) { bar.dataset.result = 'failure'; log('ERROR',errorText(e)); }
+    if (cancelled) setStatus(text => text.ui.cancelledMessage);
+    else {
+      const reason = errorText(e);
+      setStatus(text => text.processingError(reason));
+      bar.dataset.result = 'failure'; log('ERROR',reason);
+    }
   }
   finally {
     delete status.dataset.converting;
-    status.removeAttribute('title');
     lock(false);
   }
   // The final color, summary and manual fallback are set before the one
@@ -422,4 +472,14 @@ button('copy').onclick = async () => {
   catch {const r = document.createRange(); r.selectNodeContents(term); const s = getSelection(); s?.removeAllRanges(); s?.addRange(r); log('INFO','Log selected; use the system copy command.');}
 };
 window.addEventListener('pagehide',e => {if (!e.persisted && result) URL.revokeObjectURL(result.url);});
+localize(() => {
+  paintStatus();
+  paintValidation();
+  paintDownloadNote();
+  for (const row of rows) {
+    paintSubsongDetails(row);
+    state(row,row.state);
+    paintRemove(row,row.element!.cells[3].querySelector('button')!);
+  }
+});
 log('INFO','Ready.'); render();
