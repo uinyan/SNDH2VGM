@@ -1,4 +1,4 @@
-import {analyze, convert, type Log} from './engine';
+import {analyze, convert, type Log, type Phase} from './engine';
 import {MAX_FILE} from './ice';
 import {tracks} from './timing';
 import {outputName, zip} from './archive';
@@ -11,8 +11,8 @@ const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 self.onmessage = async ({data:req}: MessageEvent<Request>) => {
   try {
     if (req.kind === 'unzip') {
-      const files = await songsFromZip(req.file,req.queuedBytes);
-      reply({kind:'songs',files});
+      const imported = await songsFromZip(req.file,req.queuedBytes);
+      reply({kind:'songs',imported});
       reply({kind:'end',failures:0}); return;
     }
     if (req.kind === 'zip') {
@@ -33,10 +33,11 @@ self.onmessage = async ({data:req}: MessageEvent<Request>) => {
     let failures = 0;
     if (req.kind === 'convert') {
       const selected = tracks(song.meta,req.mode);
+      const ordinary = req.options.autoLoop && !req.options.loop ? .70 : .94;
       for (const [i,track] of selected.entries()) {
         const warnings = [...meta.warnings];
+        let phase: Phase = 'convert';
         try {
-          reply({kind:'state',state:'Converting'});
           const result = await convert(song,req.file.name,track,req.options,(level,text) => {
             // Keep progress on the meter. Engine callers outside the UI
             // still have the original diagnostics.
@@ -44,19 +45,20 @@ self.onmessage = async ({data:req}: MessageEvent<Request>) => {
             if (level === 'WARN' && !text.startsWith('Generated ')) warnings.push(text);
             else detail(level,text);
           },
-            (seconds,f,phase) => reply({kind:'progress',seconds,phase,track,fraction:(i+f)/selected.length}),
-            () => reply({kind:'state',state:'Compressing'}));
+            (stage,f,seconds) => {
+              phase = stage;
+              const fraction = stage === 'convert' ? ordinary*f
+                : stage === 'loop' ? .70+.24*f : stage === 'encode' ? .94 : .98;
+              reply({kind:'progress',seconds,phase,track,fraction:(i+fraction)/selected.length});
+            });
           const name = outputName(req.file.name,req.options.format,selected.length > 1 ? track : undefined);
           let loopNote: string | undefined;
-          const match = result.analysis?.match;
-          if (match || req.options.loop) {
-            // A matched end is the exact elapsed CPU time of this result.
-            const start = match ? result.seconds*match.start/match.end : req.options.loop!.start;
-            loopNote = `loop: ${start.toFixed(3)} - ${result.seconds.toFixed(3)} s`;
+          if (result.loopStart !== undefined) {
+            loopNote = `loop: ${(result.loopStart/44100).toFixed(3)} - ${(result.samples/44100).toFixed(3)} s`;
           } else if (result.analysis) {
             loopNote = result.analysis.reason.startsWith('analysis limit:') ? 'no loop; analysis limit' : 'no loop detected';
           }
-          reply({kind:'output',output:{name,bytes:result.bytes},warnings:result.warnings,
+          reply({kind:'output',output:{name,bytes:result.bytes},samples:result.samples,warnings:result.warnings,
             likelySilent:result.likelySilent,loopNote},[result.bytes.buffer]);
         } catch(e) {
           failures++;
@@ -66,6 +68,8 @@ self.onmessage = async ({data:req}: MessageEvent<Request>) => {
           if (e instanceof WebAssembly.RuntimeError) throw Error(`Subsong ${track}: ${message(e)}`);
           reply({kind:'log',level:'ERROR',text:`${trackName}: ${message(e)}`});
         }
+        if (i+1 < selected.length)
+          reply({kind:'progress',phase,track,fraction:(i+1)/selected.length});
       }
     }
     reply({kind:'end',failures});

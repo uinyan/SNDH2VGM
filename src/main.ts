@@ -1,38 +1,73 @@
-import {downloadName, uniqueName} from './archive';
+import {downloadName, OutputPaths} from './archive';
 import {conversionConsole} from './console';
 import type {Metadata} from './metadata';
 import {timing, tracks, type Options} from './timing';
 import type {Mode, Output, Reply, Request} from './protocol';
+import type {ZipImport} from './zip-input';
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const button = (id: string) => el<HTMLButtonElement>(id);
 const input = (id: string) => el<HTMLInputElement>(id);
 const select = (id: string) => el<HTMLSelectElement>(id);
 const bar = el<HTMLProgressElement>('progress');
 const percent = el('percent');
+const status = el('status');
 const term = el('console');
 const consoleLog = conversionConsole(term,input('debug'));
 const {log} = consoleLog;
 const repo = import.meta.env.VITE_REPOSITORY_URL;
 if (repo) el<HTMLAnchorElement>('repo').href = repo;
-interface Row { file: File; source?: string; meta?: Metadata; state: string; track?: number; element?: HTMLTableRowElement }
+interface Row {
+  file: File; source?: string; directory?: string; inputError?: string; meta?: Metadata;
+  state: string; track?: number; element?: HTMLTableRowElement;
+}
+interface Download { url: string; name: string }
 const rows: Row[] = [];
-const savedNames = new Set<string>();
 let busy = false, cancelled = false, abort: (() => void) | undefined;
-let resultUrl: string | undefined;
+let result: Download | undefined;
+let failedArchives = 0, rejectedSongs = 0;
 let nextAction: 'convert' | 'download' | undefined;
+const fileShare = .98; // Reserve the last 2% for ZIP creation and publication.
+const phases = {
+  convert:['Converting file','Converting'], loop:['Analyzing loop','Loop analysis'],
+  encode:['Encoding file','Converting'], compress:['Compressing file','Compressing']
+} as const;
 
 function setProgress(fraction: number) {
-  bar.value = fraction;
+  if (bar.value !== fraction) bar.value = fraction;
   const wholePercent = bar.value === 1 ? 100 : Math.min(99,Math.round(bar.value*100));
-  percent.textContent = `${wholePercent}%`;
+  const label = `${wholePercent}%`;
+  if (percent.textContent !== label) percent.textContent = label;
+}
+function conversionStatus() {
+  const phase = document.createElement('span');
+  const fileLine = document.createElement('span');
+  const filename = document.createElement('span');
+  const details = document.createElement('span');
+  fileLine.className = 'status-file';
+  filename.className = 'status-name';
+  details.className = 'status-details';
+  fileLine.append(filename,details);
+  status.replaceChildren(phase,fileLine);
+  return (label: string, name = '', track?: number, seconds?: number) => {
+    const time = seconds === undefined ? '' : ` · ${seconds.toFixed(2)} s`;
+    const detail = track === undefined ? '' : ` · subsong ${track}${time}`;
+    if (phase.textContent !== label) phase.textContent = label;
+    if (filename.textContent !== name) filename.textContent = name;
+    if (details.textContent !== detail) details.textContent = detail;
+    const title = name ? `${label}\n${name}${detail}` : label;
+    if (status.title !== title) status.title = title;
+  };
 }
 function downloadsReset() {
-  if (resultUrl) URL.revokeObjectURL(resultUrl);
-  resultUrl = undefined;
+  if (result) URL.revokeObjectURL(result.url);
+  result = undefined;
   button('download').textContent = 'Download';
+  el('download-note').hidden = true;
+  el('download-note').textContent = '';
 }
 function resetSession() {
   rows.length = 0;
+  failedArchives = rejectedSongs = 0;
   nextAction = undefined;
   downloadsReset();
   delete bar.dataset.result;
@@ -61,7 +96,7 @@ function updateActions() {
       catch { return false; }
     });
   });
-  download.disabled = busy || !resultUrl;
+  download.disabled = busy || !result;
   convert.classList.toggle('next-action',nextAction === 'convert' && !convert.disabled);
   download.classList.toggle('next-action',nextAction === 'download' && !download.disabled);
 }
@@ -104,7 +139,8 @@ function render() {
     details.open = !!row.element?.querySelector('details')?.open;
     const tr = row.element = document.createElement('tr');
     const summary = document.createElement('summary'), name = document.createElement('span');
-    name.textContent = summary.title = row.file.name;
+    name.textContent = row.file.name;
+    summary.title = row.source ?? row.file.name;
     summary.append(name);
     const info = document.createElement('div'); info.className = 'file-info';
     details.append(summary,info); tr.insertCell().append(details);
@@ -175,25 +211,31 @@ async function load(files: Iterable<File>) {
   const selected = Array.from(files);
   if (!selected.length) return;
   resetSession();
+  status.dataset.loadingFile = '';
   lock(true);
   const added: Row[] = [];
-  let zipErrors = 0;
   let queuedBytes = 0;
   for (const file of selected) {
     if (cancelled) break;
     if (/\.zip$/i.test(file.name) || ['application/zip','application/x-zip-compressed'].includes(file.type)) {
-      el('status').textContent = `Opening ${file.name}`;
+      status.textContent = status.title = `Opening ${file.name}`;
       try {
+        let imported: ZipImport | undefined;
         await job({kind:'unzip',file,queuedBytes},m => {
-          if (m.kind !== 'songs') return;
-          for (const song of m.files) {
-            added.push({file:song.file,source:`${file.name} / ${song.path}`,state:'Pending'});
-            queuedBytes += song.file.size;
-          }
-          log('INFO',`${file.name}: imported ${m.files.length} song(s) from ZIP.`,true);
+          if (m.kind === 'songs') imported = m.imported;
         });
+        if (!imported) throw Error('No ZIP import result.');
+        for (const song of imported.songs) {
+          added.push({file:song.file,source:`${file.name} / ${song.path}`,directory:song.directory,state:'Pending'});
+          queuedBytes += song.file.size;
+        }
+        if (imported.rejected) {
+          rejectedSongs += imported.rejected;
+          log('ERROR',`${file.name}: rejected ${imported.rejected} song(s) with unsafe ZIP paths or links (e.g. ${imported.example}).`);
+        }
+        log('INFO',`${file.name}: imported ${imported.songs.length} song(s) from ZIP.`,true);
       } catch(e) {
-        if (!cancelled) { zipErrors++; log('ERROR',`${file.name}: ${errorText(e)}`); }
+        if (!cancelled) { failedArchives++; log('ERROR',`${file.name}: ${errorText(e)}`); }
       }
     } else added.push({file,state:'Pending'});
   }
@@ -201,42 +243,74 @@ async function load(files: Iterable<File>) {
   render();
   for (const row of added) {
     if (cancelled) {row.state = 'Cancelled'; continue;}
-    state(row,'Analyzing'); el('status').textContent = `Analyzing ${row.file.name}`;
+    state(row,'Analyzing'); status.textContent = status.title = `Analyzing ${row.file.name}`;
     try {
       await job({kind:'inspect',file:row.file}, m => {if (m.kind === 'meta') row.meta = m.meta;});
       showSubsongs(row); state(row,'Pending');
-    } catch(e) {state(row,cancelled ? 'Cancelled' : 'Failed'); log(cancelled ? 'INFO':'ERROR',`${row.file.name}: ${errorText(e)}`);}
+    } catch(e) {
+      const reason = errorText(e);
+      if (!cancelled) {row.inputError = reason; row.meta = undefined;}
+      state(row,cancelled ? 'Cancelled' : 'Failed');
+      log(cancelled ? 'INFO' : 'ERROR',`${row.source ?? row.file.name}: ${reason}`);
+    }
   }
-  el('status').textContent = cancelled ? 'Cancelled.' : zipErrors ? `Failed to import ${zipErrors} ZIP(s). See console.` : 'Ready.';
+  delete status.dataset.loadingFile;
+  status.removeAttribute('title');
+  status.textContent = cancelled ? 'Cancelled.' :
+    failedArchives || rejectedSongs ? `${zipInputSummary()} See console.` : 'Ready.';
   nextAction = 'convert';
   lock(false);
+}
+function zipInputSummary() {
+  return `ZIP input: ${failedArchives} failed archive(s), ${rejectedSongs} rejected song(s).`;
+}
+function downloadZip(download: Download) {
+  const link = document.createElement('a');
+  link.href = download.url;
+  link.download = download.name;
+  link.click();
 }
 async function run() {
   if (busy || button('convert').disabled) return;
   const {options,mode} = conversionSettings();
-  const outputs: Output[] = [], used = new Set<string>();
+  const outputs: Output[] = [], names = new OutputPaths();
+  const folders = rows.map(row => names.folder(row.directory));
+  const inputErrors = !!(failedArchives || rejectedSongs);
+  let completed: Download | undefined;
   let totalBytes = 0, success = 0, warnings = 0, failed = 0;
   nextAction = undefined;
   delete bar.dataset.result;
+  status.dataset.converting = '';
   rows.forEach(r => r.state = 'Pending'); downloadsReset(); setProgress(0); lock(true);
+  const workingStatus = conversionStatus();
   log('INFO',`Converting ${rows.length} ${rows.length === 1 ? 'file' : 'files'}.`);
   try {
     for (const [i,row] of rows.entries()) {
       if (cancelled) {row.state = 'Cancelled'; continue;}
-      const prefix = `Processing file ${i+1}/${rows.length}: ${row.file.name}`;
-      el('status').textContent = prefix; log('INFO',prefix,true);
+      if (row.inputError !== undefined) {
+        state(row,'Failed'); failed++;
+        log('ERROR',`${row.source ?? row.file.name}: ${row.inputError}`);
+        setProgress(fileShare*(i+1)/rows.length);
+        continue;
+      }
+      const fileLabel = `${i+1}/${rows.length}:`;
+      const prefix = `Converting file ${fileLabel}`;
+      const selected = trackMode(row,mode);
+      const firstTrack = selected === 'all' ? 1 : selected === 'default' ? row.meta?.defaultTrack : selected;
+      workingStatus(prefix,row.file.name,firstTrack,0);
+      log('INFO',`${prefix} ${row.file.name}`,true);
       state(row,'Analyzing');
       let warns = false, likelySilent = false;
       const before = outputs.length;
       try {
-        const failures = await job({kind:'convert',file:row.file,mode:trackMode(row,mode),options},m => {
+        const failures = await job({kind:'convert',file:row.file,mode:selected,options},m => {
           if (m.kind === 'meta') {row.meta = m.meta; showSubsongs(row);}
-          if (m.kind === 'state') state(row,m.state);
           if (m.kind === 'progress') {
-            if (m.phase) {
-              bar.removeAttribute('value'); percent.textContent='…'; state(row,m.phase);
-            } else setProgress((i+m.fraction)/rows.length);
-            el('status').textContent = `${prefix} · subsong ${m.track} · ${m.phase ? m.phase+' · ' : ''}${m.seconds.toFixed(2)} s`;
+            const [action,rowState] = phases[m.phase];
+            if (row.state !== rowState) state(row,rowState);
+            setProgress(Math.max(bar.value,fileShare*(i+m.fraction)/rows.length));
+            const time = m.seconds ?? (m.phase === 'loop' ? 0 : undefined);
+            workingStatus(`${action} ${fileLabel}`,row.file.name,m.track,time);
           }
           if (m.kind === 'output') {
             if (totalBytes+m.output.bytes.length > 128*1024*1024) {
@@ -244,9 +318,11 @@ async function run() {
               throw Error('Batch output exceeds 128 MiB.');
             }
             totalBytes += m.output.bytes.length;
-            m.output.name = uniqueName(m.output.name,used); outputs.push(m.output); warns ||= !!m.warnings.length;
+            m.output.name = names.file(folders[i],m.output.name);
+            outputs.push(m.output); warns ||= !!m.warnings.length;
             if (m.likelySilent) likelySilent = true;
-            const label = m.output.name + (m.loopNote ? ` (${m.loopNote})` : '');
+            const duration = (m.samples/44100).toFixed(3);
+            const label = `${m.output.name} (Duration: ${duration} s${m.loopNote ? `, ${m.loopNote}` : ''})`;
             if (m.warnings.length) log('WARN',`${label}: ${m.warnings.join(' ')}`);
             else log(' OK ',label);
           }
@@ -256,35 +332,60 @@ async function run() {
         else {row.state = 'Done'; success++;}
       } catch(e) {
         row.state = cancelled ? 'Cancelled' : outputs.length > before ? 'Done with warnings' : 'Failed';
-        if (!cancelled) {if (outputs.length > before) warnings++; else failed++; log('ERROR',`${row.file.name}: ${errorText(e)}`);}
+        if (!cancelled) {if (outputs.length > before) warnings++; else failed++; log('ERROR',`${row.source ?? row.file.name}: ${errorText(e)}`);}
       }
       if (likelySilent && !cancelled) row.state = 'Warning: includes likely silent PSG';
       state(row,row.state);
-      if (!cancelled) setProgress((i+1)/rows.length);
+      if (!cancelled) setProgress(fileShare*(i+1)/rows.length);
     }
     if (!cancelled && outputs.length) {
-      el('status').textContent = 'Creating ZIP…'; log('INFO',`Packing ${outputs.length} output(s).`,true);
+      workingStatus('Creating ZIP…'); log('INFO',`Packing ${outputs.length} output(s).`,true);
+      let zipBytes: Uint8Array<ArrayBuffer> | undefined;
       await job({kind:'zip',files:outputs},m => {
         if (m.kind !== 'zip') return;
-        resultUrl = URL.createObjectURL(new Blob([m.bytes],{type:'application/zip'}));
+        zipBytes = m.bytes;
+        setProgress(.99);
+      },outputs.map(o => o.bytes.buffer));
+      if (!cancelled) {
+        if (!zipBytes) throw Error('No ZIP output.');
         const name = downloadName('zip');
+        completed = result = {url:URL.createObjectURL(new Blob([zipBytes],{type:'application/zip'})),name};
         button('download').textContent = `Download ${name}`;
         log(' OK ',name);
-        log('INFO',`ZIP: ${outputs.length} output(s), ${m.bytes.length} bytes.`,true);
-      },outputs.map(o => o.bytes.buffer));
+        log('INFO',`ZIP: ${outputs.length} output(s), ${zipBytes.length} bytes.`,true);
+      }
     }
     if (!cancelled) {
-      const summary = `Files : ${success} done, ${warnings} warnings, ${failed} failed.`;
-      bar.dataset.result = failed ? 'failure' : warnings ? 'warning' : 'success';
+      const summary = `Files : ${success} done, ${warnings} warnings, ${failed} failed.` +
+        (inputErrors ? ` ${zipInputSummary()}` : '');
+      bar.dataset.result = failed || inputErrors ? 'failure' : warnings ? 'warning' : 'success';
+      setProgress(1);
       el('status').textContent = summary; log(undefined,summary);
-      if (resultUrl) nextAction = 'download';
+      if (result) {
+        nextAction = 'download';
+        if (failed || warnings || inputErrors) {
+          const note = el('download-note');
+          note.textContent = `${outputs.length} ${outputs.length === 1 ? 'file' : 'files'} exported. Check console for details.`;
+          note.hidden = false;
+        }
+      }
     } else el('status').textContent = 'Cancelled.';
   } catch(e) {
     downloadsReset();
     el('status').textContent = cancelled ? 'Cancelled.' : errorText(e);
     if (!cancelled) { bar.dataset.result = 'failure'; log('ERROR',errorText(e)); }
   }
-  finally { if (!bar.hasAttribute('value')) setProgress((success+warnings+failed)/rows.length); lock(false); }
+  finally {
+    delete status.dataset.converting;
+    status.removeAttribute('title');
+    lock(false);
+  }
+  // The final color, summary and manual fallback are set before the one
+  // automatic attempt. A rejected browser download must not discard the ZIP.
+  if (completed && result === completed) {
+    consoleLog.flush();
+    downloadZip(completed);
+  }
 }
 button('drop').onclick = () => input('files').click();
 input('files').onchange = () => {void load(input('files').files ?? []); input('files').value = '';};
@@ -296,12 +397,8 @@ window.addEventListener('drop',e => e.preventDefault());
 button('clear').onclick = () => { resetSession(); render(); };
 button('convert').onclick = run;
 button('download').onclick = () => {
-  if (!resultUrl || busy) return;
-  const link = document.createElement('a');
-  link.href = resultUrl;
-  link.download = uniqueName(downloadName('zip'),savedNames);
-  link.click();
-  button('download').textContent = `Download ${link.download}`;
+  if (!result || busy) return;
+  downloadZip(result);
   nextAction = undefined;
   updateActions();
 };
@@ -324,5 +421,5 @@ button('copy').onclick = async () => {
   try {await navigator.clipboard.writeText(consoleLog.text());}
   catch {const r = document.createRange(); r.selectNodeContents(term); const s = getSelection(); s?.removeAllRanges(); s?.addRange(r); log('INFO','Log selected; use the system copy command.');}
 };
-window.addEventListener('pagehide',e => {if (!e.persisted && resultUrl) URL.revokeObjectURL(resultUrl);});
+window.addEventListener('pagehide',e => {if (!e.persisted && result) URL.revokeObjectURL(result.url);});
 log('INFO','Ready.'); render();

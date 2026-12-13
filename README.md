@@ -7,15 +7,15 @@
 
 Batch-convert Atari ST SNDH files (raw or ICE! 2.4-packed) to VGM or gzip-compressed VGZ in your browser. Files stay on your device. The output preserves YM2149 sound; STE DMA audio is excluded.
 
-**v0.2.1** is the first public release.
+**v0.2.2** adds automatic ZIP downloads, preserves folders from ZIP input, and displays the duration of each exported track. The progress readout reserves two lines below the meter so it stays in place when conversion or loop analysis begins.
 
 ## Convert music
 
 1. Drop SNDH files or ZIP archives onto the page, or click to select them. Each new selection replaces the previous file list, results and log while keeping your settings. Open a filename in the list to see its full name, source path (for ZIPs) and default subsong.
 2. Choose **VGZ** or **VGM** and the subsongs to export. The defaults are VGZ and the default subsong.
-3. Click the highlighted **Convert**, then **Download** when the ZIP is ready. Even a single output downloads in a ZIP. The name uses local time at the click, for example `S2V_20261209143052.zip`; a repeat name on the same page gets ` (2)`, ` (3)`, etc. Only successful outputs are included. Tracks use the song basename and, when exporting multiple subsongs, a track number. Duplicate entry names are numbered rather than overwritten. **Cancel** stops the current batch.
+3. Click **Convert**. When the ZIP is ready, the app starts one download, even for a single output or a batch with warnings or partial failures. **Download** remains available if your browser blocks the automatic attempt or you want another copy. It reuses the same result and name, set at ZIP completion in local time (for example `S2V_20261209143052.zip`). **Cancel** stops the batch without saving it.
 
-The Convert meter fills blue slots during processing, then turns green for success, yellow for warnings or red if any file failed. The counts are per input file: an input with at least one output and a failed subsong is counted under warnings. The console shows the details behind each `Warning` or `Failed` status, plus outputs and loop decisions. Turn on **DEBUG ON** to see detailed diagnostics from the current session without converting again.
+The blue meter includes conversion, loop analysis, encoding, compression and ZIP creation. Final colors are green for success, yellow for warnings and red for failures. Counts are per SNDH input: a file with both output and a failed subsong counts under warnings. Failed ZIP archives and rejected entries are reported separately and also make the meter red. The console shows the duration of each exported file and any warnings, failures or loop decisions. Turn on **DEBUG ON** for details.
 
 **Duration** defaults to the track's FRMS play-call count, then its TIME in seconds, then 180 seconds if neither is usable. Choose **Manual** to export a specific number of seconds. If a track exceeds the **64 MiB uncompressed command-stream limit**, use a shorter manual duration; choosing VGZ alone does not bypass the limit.
 
@@ -25,17 +25,17 @@ Auto detect checks at least three complete laps of ordered, timed PSG writes. De
 
 ### ZIP input
 
-ZIP is a container for the same raw or ICE! 2.4-packed SNDH music. The importer reads `.sndh` and `.snd` entries (case-insensitive) in any folder. It skips other files, nested ZIPs and macOS metadata. Same-named entries are kept as separate songs. Stored and Deflate entries are supported; encrypted songs are not.
+ZIP is a container for the same raw or ICE! 2.4-packed SNDH music. The importer reads `.sndh` and `.snd` entries (case-insensitive) and keeps their folder structure in the output ZIP. Loose inputs go at the root. Names that collide at the same output path are numbered, and multiple subsongs retain their track suffixes. Other files, nested ZIPs and macOS metadata are skipped. Stored and Deflate entries are supported; encrypted songs are not.
 
-Imports run locally, one archive and one song at a time. Each archive is limited to 128 MiB, 8,192 directory entries (including skipped files), 8 MiB of directory data and 1,024 songs. Each song may expand to at most 4 MiB; the combined ZIP song data retained in the list may not exceed 128 MiB. **Remove** or **Clear all** frees that queue allowance. The importer checks lengths and CRC-32 for the songs it extracts. A damaged or over-limit ZIP adds no partial list; other selected inputs can still proceed. A correctly extracted file that is not valid SNDH is marked failed individually.
+Imports run locally. Each archive is limited to 128 MiB, 8,192 directory entries, 8 MiB of directory data and 1,024 songs. Each song may expand to 4 MiB; the combined ZIP song queue is capped at 128 MiB. **Remove** or **Clear all** frees that allowance. Unsafe paths and song symlinks are rejected individually; other songs in the archive can proceed. Archive integrity checks (including length and CRC-32) still reject a damaged archive as a whole.
 
 ## What the output preserves
 
-- VGM 1.51 records ordered YM2149 writes at the emulator's **2,002,653 Hz** PSG clock, including timer-driven effects that write between normal player calls. VGM time is measured in **1/44,100 s (22.68 µs)** steps. Closely spaced writes can land on the same sample; their order and repeated envelope triggers are preserved. Playback can differ by player or chip.
+- VGM 1.51 records ordered YM2149 writes at the emulator's **2,002,653 Hz** PSG clock. VGM time is measured in **1/44,100 s (22.68 µs)** steps. Closely spaced writes can land on the same sample; their order and repeated envelope triggers are preserved. Playback can differ by player or chip.
 - **STE DMA audio is excluded.** DMA transfers and interrupts still run. A mixed track keeps its PSG part; a DMA-only track can produce a valid but silent file. The GUI marks outputs with no active PSG volume write as **likely silent**.
-- GD3 carries the source title, subsong name, composer and year when available. The creator is **SNDH2VGM v0.2.1**. A short note identifies excluded DMA; conversion diagnostics go to the console.
+- GD3 carries the source title, subsong name, composer and year when available. The creator is **SNDH2VGM v0.2.2**. A short note identifies excluded DMA; conversion diagnostics go to the console.
 
-See the [playback tests](TESTING.md) and [architecture and limits](ARCHITECTURE.md#automatic-psg-loop-detection). The test collections do not have reference loop boundaries for scoring musical correctness.
+In a systematic 120-file test of the 2026 collection, **23 files received a loop** (16 at the v0.2.0 tag), 94 were exported without a loop and 3 failed ordinary conversion. These counts describe the selected default subsongs; the archive has no reference loop boundaries for scoring musical correctness. See the [pre-release comparison](tests/LOOP-STUDY.md), [playback tests](TESTING.md#v020-automatic-loops) and [architecture and limits](ARCHITECTURE.md#automatic-psg-loop-detection).
 
 ## Build and run
 

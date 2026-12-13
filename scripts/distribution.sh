@@ -14,6 +14,6 @@ if [[ $(tar --version) == *bsdtar* ]]; then
 fi
 COPYFILE_DISABLE=1 tar czf public/source.tar.gz "${owner[@]}" --exclude=.DS_Store \
   README.md ARCHITECTURE.md TESTING.md THIRD_PARTY_LICENSES.md LICENSE \
-  package.json package-lock.json index.html tsconfig.json playwright.config.ts \
+  package.json package-lock.json index.html favicon.png tsconfig.json playwright.config.ts \
   .gitignore .gitattributes .github src native scripts tests vendor public/logo.png \
   -C node_modules/@zip.js zip.js/lib zip.js/LICENSE zip.js/package.json

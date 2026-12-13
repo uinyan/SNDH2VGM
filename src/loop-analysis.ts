@@ -3,7 +3,7 @@ import type {Core} from './generated/psgplay.js';
 import {EventTape, EVENT_LIMIT, MIN_PERIOD, searchLoop, type SearchResult} from './loop';
 
 export function analyzeLoop(m:Core, data:Uint8Array, plan:TracePlan, base:TraceResult, tape:EventTape,
-  hasVolume:boolean, manualDuration:boolean, assisted:boolean, progress:(seconds:number)=>void) {
+  hasVolume:boolean, manualDuration:boolean, assisted:boolean, progress:(seconds:number,fraction:number)=>void) {
   const started=performance.now(), hz=m._cpu_hz(), baseSeconds=base.ticks/hz;
   const wallBudget=20_000, deadline=started+wallBudget;
   const lookahead=Math.min(8,baseSeconds/4);
@@ -46,7 +46,7 @@ export function analyzeLoop(m:Core, data:Uint8Array, plan:TracePlan, base:TraceR
           if (words[j]+words[j+1]*2**32 < base.ticks) throw Error('extra write inside replay prefix');
           tape.push(words.subarray(j));
         }
-      },seconds=>progress(seconds),ticks=>{
+      },seconds=>progress(seconds,Math.min(1,seconds/hardEnd)),ticks=>{
         replayTicks=ticks; observed=Math.max(base.ticks,ticks);
         if (tape.limited || performance.now()>deadline) {
           verdict={reason:'analysis limit: event or wall-time budget'}; return true;

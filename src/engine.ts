@@ -9,6 +9,8 @@ import {EventTape} from './loop';
 import {analyzeLoop} from './loop-analysis';
 export type Level = 'INFO' | 'WARN' | 'ERROR' | ' OK ';
 export type Log = (level: Level, text: string) => void;
+export type Phase = 'convert' | 'loop' | 'encode' | 'compress';
+type Progress = (phase: Phase, fraction: number, seconds?: number) => void;
 export async function analyze(input: Uint8Array, log: Log = () => {}) {
   log('INFO',`Initializing ${EMULATOR}`);
   const m = await core();
@@ -24,7 +26,7 @@ export async function analyze(input: Uint8Array, log: Log = () => {}) {
 }
 export type Song = Awaited<ReturnType<typeof analyze>>;
 export async function convert(song: Song,file: string,track: number,opt: Options,
-  log: Log = () => {}, progress = (_seconds: number,_fraction: number,_phase?:string) => {}, compressing = () => {}) {
+  log: Log = () => {}, progress: Progress = () => {}) {
   const started = performance.now(), {data,meta} = song, m = await core();
   const plan = timing(meta,track,opt);
   const warnings = [...meta.warnings];
@@ -41,7 +43,7 @@ export async function convert(song: Song,file: string,track: number,opt: Options
   const result = trace(m,data,tracePlan,
     w => { writer.append(w); tape?.push(w); }, (seconds,calls) => {
       const fraction = plan.frames && opt.loop?.end === undefined ? calls/plan.frames : seconds/plan.seconds;
-      progress(seconds, Math.min(1,fraction),tape && fraction>=1 ? 'Loop analysis' : undefined);
+      progress('convert',Math.min(1,fraction),seconds);
       if (performance.now()-logAt > 1500) {
         log('INFO',`Rendering ${seconds.toFixed(2)} s · ${calls} play calls · target ${target}`); logAt = performance.now();
       }
@@ -65,11 +67,12 @@ export async function convert(song: Song,file: string,track: number,opt: Options
   if (tape) {
     const assisted = !!plan.frames || plan.source==='TIME';
     log('INFO',`Detecting PSG loop: ${assisted ? 'duration-assisted, then general' : 'general suffix search'}; original ${seconds.toFixed(4)} s.`);
-    progress(0,0,'Loop analysis');
-    analysis=analyzeLoop(m,data,tracePlan,result,tape,writer.hasVolume,opt.duration!==undefined,assisted,s=>{
-      progress(s,0,'Loop analysis');
+    progress('loop',0);
+    analysis=analyzeLoop(m,data,tracePlan,result,tape,writer.hasVolume,opt.duration!==undefined,assisted,(s,fraction)=>{
+      progress('loop',fraction,s);
       if (performance.now()-logAt>2000) {log('INFO',`Loop analysis: replay ${s.toFixed(1)} s`); logAt=performance.now();}
     });
+    progress('encode',0);
     if (analysis.match) {
       const {first,next,start,end}=analysis.match;
       try {
@@ -90,16 +93,19 @@ export async function convert(song: Song,file: string,track: number,opt: Options
     } else log('INFO',`No reliable loop: ${analysis.reason}. Exporting original duration without a loop.`);
     tape.release();
     log('INFO',`Observed ${analysis.observed.toFixed(3)} s; ${analysis.events} stored writes; analysis ${analysis.wall.toFixed(3)} s.`);
-  }
+  } else progress('encode',0);
   const vgm = detectedVgm ?? writer.finish(ticks,tag);
+  const header = new DataView(vgm.buffer,vgm.byteOffset,vgm.byteLength);
+  const samples = header.getUint32(0x18,true);
+  const loopStart = header.getUint32(0x1c,true) ? samples-header.getUint32(0x20,true) : undefined;
   log('INFO',`VGM: ${vgm.length} bytes, ${seconds.toFixed(4)} s, ${writer.writes} writes; `+
     `mean ${(writer.writes/seconds).toFixed(1)}/s, peak ${writer.maxDensity} in aligned 1 s windows.`);
   let bytes = vgm;
   if (opt.format === 'vgz') {
-    compressing(); bytes = gzip(vgm) as typeof vgm;
+    progress('compress',0); bytes = gzip(vgm) as typeof vgm;
     log('INFO',`gzip: ${vgm.length} → ${bytes.length} bytes.`);
   }
   const elapsed = (performance.now()-started)/1000;
   log(warnings.length ? 'WARN' : ' OK ',`Generated ${bytes.length} bytes in ${elapsed.toFixed(3)} s.`);
-  return {bytes, seconds, warnings, likelySilent, dma:result.dma, writes:writer.writes, maxDensity:writer.maxDensity, elapsed, calls:result.frames,analysis};
+  return {bytes, seconds, samples, loopStart, warnings, likelySilent, dma:result.dma, writes:writer.writes, maxDensity:writer.maxDensity, elapsed, calls:result.frames,analysis};
 }

@@ -1,6 +1,6 @@
 # Licenses and corresponding source
 
-SNDH2VGM v0.2.1 is distributed under **GNU GPL version 2 only** (`GPL-2.0-only`; see `LICENSE`). The choice accommodates the linked PSG play hardware emulation. The top-level license does not replace the individual notices in the sources.
+SNDH2VGM v0.2.2 is distributed under **GNU GPL version 2 only** (`GPL-2.0-only`; see `LICENSE`). The choice accommodates the linked PSG play hardware emulation. The top-level license does not replace the individual notices in the sources.
 
 ## Code delivered to browsers
 

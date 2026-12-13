@@ -33,6 +33,7 @@ export function conversionConsole(term: HTMLElement, debug: HTMLInputElement) {
     flush();
   };
   return {
+    flush,
     log(level: Level | undefined, text: string, verbose = false) {
       const entries = verbose ? details : normal;
       if (entries.length >= LOG_LIMIT)

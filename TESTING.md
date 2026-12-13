@@ -1,5 +1,22 @@
 # Verification
 
+## v0.2.2 workbench
+
+Before bumping the GD3 creator to `v0.2.2`, the production-browser comparison against the previous workbench unpacked both ZIPs and matched **16 VGM/VGZ files byte for byte** across four archive tracks (ordinary PSG, Maniac with an automatic loop, timer-version Plastic Pop and DMA-only playback) and four generated ICE, timer, mixed-DMA and envelope fixtures. The new directory paths were checked separately. The log durations match the independently decoded sample counts; e.g. Maniac is 5,363,748 samples, shown as `121.627 s`.
+
+The GUI suite covers real automatic download events in Chromium, Firefox and WebKit, plus a blocked-attempt simulation and manual retry. It checks that the ZIP name is assigned after the terminal worker reply, that manual downloads reuse the URL and bytes, that stale or failed ZIP replies never trigger a download, and that ZIP input failures do not alter SNDH input counts. Progress is sampled from the actual workbench updates through analysis, subsong/file boundaries and ZIP completion. Other checks cover the fixed two-line readout from Ready through conversion, filename ellipsis during input loading and wrapping of ZIP errors at 320 px, keyboard operation, and batches of 100 and 500 files.
+
+The pre-bump engine comparison also covered No loop, manual loop and the manual-duration analysis limit: **22/22 VGM/VGZ outputs** matched the baseline byte for byte, and warning lists matched. A nested sample ZIP extracted with macOS `tar` and Python's `zipfile`, including its Japanese paths.
+
+| Chromium on macOS, No loop | Import seconds | Convert to ZIP-ready seconds | Peak browser-process RSS during conversion, MiB |
+| --- | ---: | ---: | ---: |
+| 100 loose fixtures, before → candidate | 2.37 → 2.21 | 3.74 → 3.73 | 416.1 → 418.5 |
+| 500 ZIP fixtures, before → candidate | 11.70 → 11.64 | 19.01 → 18.98 | 445.2 → 459.0 |
+
+Each data point is one fresh browser run. RSS is the process-tree sum sampled every 250 ms; it can count shared pages more than once and miss transient peaks.
+
+Emscripten 4.0.21 relinks the embedded Wasm module byte for byte (SHA-256 `35e0f5833121e91b44d59b459aa9591827e046046e2431cd743fb2796d866dea`). The application assets from the extracted corresponding source match the ordinary production build. Native/libvgm fixture checks include manual loop playback and four laps of the generated automatic loop.
+
 ## v0.2.1
 
 - The **33 GUI tests** use Chromium, Firefox and WebKit to verify production builds, including ZIP input and output, loop controls, cancellation, session replacement, links, the source download and 320 px layout. They check pale empty slots on initial load and after replacing a completed session, both blue and empty slots during an actual conversion, and all 16 blocks at each final color. `Warning` and `Failed` fit at 320 px, and the 100- and 500-file lists retain their 33 px collapsed row height.

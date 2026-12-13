@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Convert Atari ST SNDH music to VGM or VGZ locally in your browser.">
+<link rel="icon" type="image/png" sizes="512x512" href="./favicon.png">
 <title>SNDH2VGM — Atari ST music converter</title><link rel="stylesheet" href="./src/style.css"></head>
 <body><main>
 <header>
@@ -58,11 +59,12 @@
   <p id="status" aria-live="polite">Ready.</p>
 </div></section>
 <section class="output-panel" aria-labelledby="output-title"><h2 id="output-title"><span class="index" aria-hidden="true">03</span> Downloads</h2>
-<div id="downloads"><button id="download" class="download primary" disabled>Download</button></div></section>
+<div id="downloads"><button id="download" class="download primary" disabled>Download</button>
+<p id="download-note" hidden></p></div></section>
 <section class="console-panel" aria-labelledby="console-title"><div class="section-head"><h2 id="console-title"><span class="index" aria-hidden="true">04</span> Console</h2>
 <div class="console-tools"><label class="check"><input id="debug" type="checkbox" autocomplete="off"> DEBUG ON</label><button id="copy">Copy log</button><button id="clear-log">Clear log</button></div></div>
 <pre id="console" tabindex="0" aria-label="Conversion log"></pre></section>
 </div>
-<footer><p>SNDH2VGM v0.2.1 · <a href="./notices/LICENSE">GPL-2.0-only</a> ·
+<footer><p>SNDH2VGM v0.2.2 · <a href="./notices/LICENSE">GPL-2.0-only</a> ·
 Powered by <a href="https://github.com/frno7/psgplay">PSG play</a> and fflate · <a href="./notices/THIRD_PARTY_LICENSES.md">Credits</a> · <a href="https://x.com/ui_nyan">@ui_nyan</a></p></footer>
 </main><script type="module" src="./src/main.ts"></script></body></html>

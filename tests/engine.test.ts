@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {unzipSync,zipSync} from 'fflate';
-import {downloadName, gzip, outputName, uniqueName, zip} from '../src/archive';
+import {downloadName, gzip, OutputPaths, outputName, uniqueName, zip} from '../src/archive';
 import {songsFromZip} from '../src/zip-input';
 import {analyze,convert} from '../src/engine';
 import {core,trace} from '../src/emulator';
@@ -27,7 +27,7 @@ test('VGM header, absolute quantization, waits, loop inside a wait, UTF-16LE GD3
   const r = parse(enc.finish(hz*1800,tag));
   for (let i=0;i<r.count;i++) assert.deepEqual(r.writes[i],[Math.round(Math.floor(i*1799*hz/6000)*44100/hz),13,9]);
   assert.equal(r.t,1800*44100); assert.equal(r.loopTime,70000); assert.equal(r.count,6000);
-  assert.deepEqual(r.tags,['試験🎵 — Second','','','','Atari ST','','Fixture','','2026','SNDH2VGM v0.2.1','']);
+  assert.deepEqual(r.tags,['試験🎵 — Second','','','','Atari ST','','Fixture','','2026','SNDH2VGM v0.2.2','']);
 });
 test('standard short and long waits, no sorting or deduplication at coincident times',() => {
   const e = new VgmEncoder({cpuHz:44100,psgHz:2002653},0);
@@ -55,7 +55,9 @@ test('local download stamp and bounded ZIP song import', async () => {
     'sub/日本語.SNDH':[raw,{level:0}], 'other\\日本語.snd':ice,
     '__MACOSX/sub/._日本語.SNDH':raw, 'sub/._copy.snd':raw, 'nested.zip':zipSync({'inner.snd':raw}), 'notes.txt':raw
   });
-  const songs = await songsFromZip(new File([archive],'sample.zip'));
+  const {songs,rejected} = await songsFromZip(new File([archive],'sample.zip'));
+  assert.equal(rejected,0);
+  assert.deepEqual(songs.map(s=>s.directory),['sub','other']);
   assert.deepEqual(songs.map(s=>s.file.name),['日本語.SNDH','日本語.snd']);
   assert.deepEqual(new Uint8Array(await songs[0].file.arrayBuffer()),raw);
   assert.deepEqual(new Uint8Array(await songs[1].file.arrayBuffer()),ice);
@@ -73,9 +75,47 @@ test('ZIP import retains both entries even when their full paths match',async ()
   for (let at = packed.indexOf(alias); at !== -1; at = packed.indexOf(alias,at+alias.length)) {
     packed.write(path,at);
   }
-  const songs = await songsFromZip(new File([packed],'duplicate.zip'));
+  const {songs} = await songsFromZip(new File([packed],'duplicate.zip'));
   assert.deepEqual(songs.map(s=>s.path),['Set/Tone.snd','Set/Tone.snd']);
   for (const [i,song] of songs.entries()) assert.deepEqual(new Uint8Array(await song.file.arrayBuffer()),inputs[i]);
+});
+test('ZIP songs use safe relative paths and reject unsafe siblings before extraction',async () => {
+  const raw = fixture();
+  const bad = ['../Outside.snd','World/../Outside.snd','/Absolute.snd','C:/Drive.snd',
+    'C:Relative.snd','\\\\server\\share\\UNC.snd','\\Absolute.snd','Set//Empty.snd',
+    'Set/./Dot.snd','Set/a\0b.snd','Set/a\tb.snd',`${'子/'.repeat(34)}Deep.snd`,
+    `${'長'.repeat(80)}/Long.snd`,'Link.snd'];
+  const packed = zipSync(Object.fromEntries([
+    ...bad.map(path=>[path,raw]),['日本語/作品/曲.snd',raw],['A?B/CON. /NUL.snd ',raw],
+    ['README.txt',raw],['Cover.png',raw],['Folder/Nested.zip',raw]
+  ]));
+  // Mark the Link.snd directory record as a Unix symbolic link.
+  const h = new DataView(packed.buffer);
+  for (let p=h.getUint32(packed.length-6,true); h.getUint32(p,true)===0x02014b50;) {
+    const n=h.getUint16(p+28,true);
+    if (new TextDecoder().decode(packed.subarray(p+46,p+46+n))==='Link.snd') {
+      h.setUint8(p+5,3); h.setUint32(p+38,0xa1ff0000,true);
+    }
+    p+=46+n+h.getUint16(p+30,true)+h.getUint16(p+32,true);
+  }
+  const {songs,rejected} = await songsFromZip(new File([packed],'mixed.zip'));
+  assert.equal(rejected,bad.length);
+  assert.deepEqual(songs.map(song=>[song.directory,song.file.name]),
+    [['日本語/作品','曲.snd'],['A_B/_CON','NUL.snd']]);
+});
+test('ZIP output reserves directories and numbers only colliding relative paths',() => {
+  const paths = new OutputPaths();
+  const [tao,stu,child,alias,unicode,canonical] =
+    ['Tao','Stu','Tao/Demo.vgz','TAO','Cafe\u0301','Café'].map(dir=>paths.folder(dir));
+  assert.deepEqual([tao,stu,child,alias,unicode,canonical],
+    ['Tao','Stu','Tao/Demo.vgz','Tao','Cafe\u0301','Cafe\u0301']);
+  const names = [paths.file(tao,'Demo.vgz'),paths.file(stu,'Demo.vgz'),paths.file(child,'Example_01.vgz'),
+    paths.file(alias,'demo.VGZ'),paths.file(unicode,'曲.vgz'),paths.file(canonical,'曲.vgz'),
+    paths.file('','Demo.vgz'),paths.file('','Demo.vgz')];
+  assert.deepEqual(names,['Tao/Demo (2).vgz','Stu/Demo.vgz','Tao/Demo.vgz/Example_01.vgz',
+    'Tao/demo (3).VGZ','Cafe\u0301/曲.vgz','Cafe\u0301/曲 (2).vgz','Demo.vgz','Demo (2).vgz']);
+  const encoded = zip(names.map(name=>({name,bytes:fixture()})));
+  assert.deepEqual(Object.keys(unzipSync(encoded)),names);
 });
 test('ZIP import rejects damaged payloads, truncated archives and inconsistent sizes',async () => {
   const stored = zipSync({'Tone.snd':[fixture(),{level:0}]});

@@ -308,7 +308,33 @@ summary { padding: .5rem .125rem; font: var(--label); cursor: pointer; }
   border-color: var(--recessed);
   background: var(--paper);
 }
-#status { grid-column: 1 / -1; overflow-wrap: anywhere; font: .8125rem/1.4 var(--mono); }
+#status {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  font: .8125rem/1.4 var(--mono);
+  min-block-size: 2lh;
+}
+#status[data-loading-file] {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+/* Keep the workbench from shifting as phases and filenames change. */
+#status[data-converting] { block-size: 2lh; }
+#status[data-converting] > span {
+  display: block;
+  block-size: 1lh;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#status[data-converting] .status-file { display: flex; }
+.status-name, .status-details {
+  min-inline-size: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.status-details { flex: none; max-inline-size: 100%; white-space: pre; }
 #percent { min-width: 4ch; text-align: right; font: var(--label); }
 .meter {
   --slot: #d1dbe3;
@@ -360,6 +386,7 @@ progress::-moz-progress-bar { background: var(--fill); }
   font: .875rem/1.5 var(--mono);
 }
 .download { overflow-wrap: anywhere; }
+#download-note { margin: .3rem 0 0; font-size: .75rem; overflow-wrap: anywhere; }
 .console-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--small); }
 #console {
   margin: var(--small) 0 0;
